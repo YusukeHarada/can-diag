@@ -264,7 +264,10 @@ def send_uds(
     timeout_s: float,
     data_hex: tuple[str, ...],
 ) -> None:
-    """UDS リクエストを ISO-TP で送信し、応答を受信してデコード表示する。DATA: UDS ペイロード (hex)"""
+    """UDS リクエストを ISO-TP で送信し、応答を受信してデコード表示する。
+
+    DATA: UDS ペイロードバイト列 (hex, 例: 22 F1 90)
+    """
     cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
     can_id = int(can_id_hex, 16)
     data = bytes(int(b, 16) for b in data_hex)

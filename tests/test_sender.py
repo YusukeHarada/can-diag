@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, call
+from unittest.mock import MagicMock
 
 import can
-import pytest
 
 from can_diag.sender import (
     build_isotp_frames,
@@ -14,7 +13,6 @@ from can_diag.sender import (
     send_isotp,
     send_raw_frame,
 )
-
 
 # ---------------------------------------------------------------------------
 # build_j1939_can_id
