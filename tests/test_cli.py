@@ -773,3 +773,103 @@ def test_replay_on_send_displays_trace() -> None:
         direction=Direction.TX, is_extended=True,
     )
     on_send(frame)
+
+# ---------------------------------------------------------------------------
+# send list command tests
+# ---------------------------------------------------------------------------
+
+def test_send_list_basic() -> None:
+    """[send list] 設定ファイルを読んで run_send_list が呼ばれること。"""
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.run_send_list") as mock_run,
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "list", "--config", str(FIXTURES / "sample-config.yaml"),
+             "--interface", "virtual"],
+        )
+    assert result.exit_code == 0
+    mock_run.assert_called_once()
+    assert "Send List" in result.output
+
+
+def test_send_list_no_messages_exits_with_error() -> None:
+    """[send list] --config なし（メッセージ未設定）はエラー終了すること。"""
+    runner = CliRunner()
+    result = runner.invoke(main, ["send", "list", "--interface", "virtual"])
+    assert result.exit_code == 1
+    assert "メッセージが設定されていません" in result.output
+
+
+def test_send_list_keyboard_interrupt_stops() -> None:
+    """[send list] KeyboardInterrupt で停止メッセージが出ること。"""
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.run_send_list", side_effect=KeyboardInterrupt),
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "list", "--config", str(FIXTURES / "sample-config.yaml")],
+        )
+    assert result.exit_code == 0
+    assert "停止しました" in result.output
+
+
+def test_send_list_exception_exits_with_error() -> None:
+    """[send list] open_bus が例外を送出するとエラー終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "list", "--config", str(FIXTURES / "sample-config.yaml"),
+             "--interface", "pcan"],
+        )
+    assert result.exit_code == 1
+    assert "エラー" in result.output
+
+
+def test_send_list_on_frame_displays_trace() -> None:
+    """[send list] 受信フレームが trace 表示されること。"""
+    from can_diag.model import CanFrame, Direction
+
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    captured_receive: list[object] = []
+
+    def fake_receive_loop(
+        bus: object, on_frame: object, stop_event: object, **kw: object
+    ) -> None:
+        captured_receive.append(on_frame)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.run_send_list"),
+        patch("can_diag.cli.receive_loop", side_effect=fake_receive_loop),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["send", "list", "--config", str(FIXTURES / "sample-config.yaml")],
+        )
+
+    assert len(captured_receive) == 1
+    on_frame = captured_receive[0]
+    assert callable(on_frame)
+    frame = CanFrame(
+        timestamp=0.1, can_id=0x18DADAF9,
+        data=bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]),
+        direction=Direction.RX, is_extended=True,
+    )
+    on_frame(frame)

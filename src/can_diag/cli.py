@@ -19,6 +19,7 @@ from can_diag.pipeline import run
 from can_diag.replay import compute_delays, replay_frames
 from can_diag.report import csv_writer
 from can_diag.report import html as html_report
+from can_diag.send_list import run_send_list
 from can_diag.sender import build_j1939_can_id, recv_response, send_isotp, send_raw_frame
 from can_diag.stats import AnalysisResult
 from can_diag.trace import TraceRow, build_trace_rows
@@ -413,6 +414,60 @@ def send_j1939(
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
+
+
+@send.command(name="list")
+@_send_bus_options
+@click.option("--uds/--no-uds", "uds_flag", default=True, help="UDS デコード表示")
+@click.option("--j1939/--no-j1939", "j1939_flag", default=True, help="J1939 デコード表示")
+def send_list(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    uds_flag: bool,
+    j1939_flag: bool,
+) -> None:
+    """設定ファイルのメッセージ一覧から選択して送信する対話モード。"""
+    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+
+    if not cfg.messages:
+        click.echo("メッセージが設定されていません。--config でYAMLファイルを指定してください。",
+                   err=True)
+        sys.exit(1)
+
+    click.echo(
+        f"can-diag {__version__}  |  Send List"
+        f"  |  interface={cfg.bus.interface}"
+        f"  channel={cfg.bus.channel}  bitrate={cfg.bus.bitrate}",
+        err=True,
+    )
+    click.echo("受信ログ表示中... Ctrl+C で停止", err=True)
+
+    stop_event = threading.Event()
+
+    def on_frame(frame: CanFrame) -> None:
+        rows = build_trace_rows([frame], enable_uds=uds_flag, enable_j1939=j1939_flag)
+        for row in rows:
+            _print_trace_row(row)
+
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            recv_thread = threading.Thread(
+                target=receive_loop, args=(bus, on_frame, stop_event), daemon=True
+            )
+            recv_thread.start()
+            run_send_list(bus, cfg.messages, on_print=click.echo, stop_event=stop_event)
+    except KeyboardInterrupt:
+        stop_event.set()
+        click.echo("\n停止しました", err=True)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+    finally:
+        stop_event.set()
+
+    click.echo("終了しました", err=True)
 
 
 # ---------------------------------------------------------------------------
