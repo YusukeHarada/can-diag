@@ -1,0 +1,26 @@
+interface: virtual
+channel: 0
+bitrate: 500000
+
+decode:
+  uds: true
+  j1939: true
+
+filters:
+  direction: null
+  ids: []
+  pgns: []
+
+messages:
+  - name: TesterPresent
+    can_id: 0x18DADAF9
+    data: [0x3E, 0x00]
+    interval_ms: null
+  - name: ReadVIN
+    can_id: 0x18DADAF9
+    data: [0x22, 0xF1, 0x90]
+    interval_ms: null
+  - name: EngineRPM_req
+    can_id: 0x18FF0001
+    data: [0x01, 0x0C]
+    interval_ms: 100

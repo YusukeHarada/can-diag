@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 from typing import cast
 
 import click
 
 from can_diag import __version__
+from can_diag.bus import open_bus
+from can_diag.config import CanDiagConfig, load_config
 from can_diag.filter import FrameFilter
-from can_diag.model import Direction
+from can_diag.live import receive_loop
+from can_diag.model import CanFrame, Direction
 from can_diag.pipeline import run
 from can_diag.report import csv_writer
 from can_diag.report import html as html_report
@@ -23,6 +27,10 @@ from can_diag.trace import TraceRow, build_trace_rows
 def main() -> None:
     """CAN bus log analyzer with UDS/J1939 decoding."""
 
+
+# ---------------------------------------------------------------------------
+# analyze command
+# ---------------------------------------------------------------------------
 
 @main.command()
 @click.argument("input_file", type=click.Path(exists=True, path_type=Path))
@@ -96,6 +104,87 @@ def analyze(
 
 
 # ---------------------------------------------------------------------------
+# live command
+# ---------------------------------------------------------------------------
+
+@main.command()
+@click.option(
+    "--config", "config_path",
+    type=click.Path(exists=True, path_type=Path),
+    default=None, help="設定ファイル (YAML)",
+)
+@click.option("--interface", default=None, help="CANインターフェース (virtual/pcan/kvaser)")
+@click.option("--channel", default=None, help="チャンネル (例: 0, PCAN_USBBUS1)")
+@click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")
+@click.option("--uds/--no-uds", "uds_flag", default=None, help="UDSデコードを有効にする")
+@click.option("--j1939/--no-j1939", "j1939_flag", default=None, help="J1939デコードを有効にする")
+@click.option("--filter-id", "filter_ids", multiple=True, help="CAN IDフィルタ (hex)")
+@click.option(
+    "--filter-direction", "filter_dir",
+    type=click.Choice(["RX", "TX"], case_sensitive=False),
+    default=None, help="方向フィルタ (RX / TX)",
+)
+def live(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    uds_flag: bool | None,
+    j1939_flag: bool | None,
+    filter_ids: tuple[str, ...],
+    filter_dir: str | None,
+) -> None:
+    """リアルタイムでCANフレームを受信してデコード表示する。"""
+    cfg = load_config(config_path) if config_path else CanDiagConfig()
+
+    # CLI オプションで設定を上書き
+    if interface is not None:
+        cfg.bus.interface = interface
+    if channel is not None:
+        cfg.bus.channel = channel
+    if bitrate is not None:
+        cfg.bus.bitrate = bitrate
+    if uds_flag is not None:
+        cfg.decode.uds = uds_flag
+    if j1939_flag is not None:
+        cfg.decode.j1939 = j1939_flag
+
+    # フィルタ: CLI オプション優先、なければ設定ファイルの値を使用
+    merged_ids = filter_ids if filter_ids else tuple(cfg.filters.ids)
+    merged_dir = filter_dir or cfg.filters.direction
+    filt = _build_filter(merged_ids, (), merged_dir, None, None)
+
+    click.echo(
+        f"can-diag {__version__}  |  interface={cfg.bus.interface}"
+        f"  channel={cfg.bus.channel}  bitrate={cfg.bus.bitrate}",
+        err=True,
+    )
+    click.echo("Ctrl+C で停止", err=True)
+    _print_trace_header()
+
+    stop_event = threading.Event()
+
+    def on_frame(frame: CanFrame) -> None:
+        if filt is not None and not filt.match(frame):
+            return
+        rows = build_trace_rows([frame], enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
+        for row in rows:
+            _print_trace_row(row)
+
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            receive_loop(bus, on_frame, stop_event)
+    except KeyboardInterrupt:
+        stop_event.set()
+        click.echo("\n停止しました", err=True)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# shared helpers
+# ---------------------------------------------------------------------------
 
 def _build_filter(
     filter_ids: tuple[str, ...],
@@ -120,42 +209,42 @@ _SEP = "─" * 78
 _INDENT = f"{'':12}  {'':3}  {'':10}  "
 
 
-def _print_trace(rows: list[TraceRow]) -> None:
+def _print_trace_header() -> None:
     click.echo(_SEP)
     click.echo(f"{'TIMESTAMP':>12}  {'DIR':3}  {'CAN-ID':10}  {'DECODE'}")
     click.echo(_SEP)
 
+
+def _print_trace(rows: list[TraceRow]) -> None:
+    _print_trace_header()
     for row in rows:
-        ts_str = f"{row.timestamp:12.6f}"
-        dir_str = row.direction.value
-        id_str = f"{row.can_id:08X}"
-
-        if row.is_error:
-            click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  ERROR  エラーフレーム")
-            continue
-
-        # J1939 decode line
-        j_decode = row.j1939.summary() if row.j1939 else ""
-
-        # ISO-TP annotation appended to J1939 line
-        isotp_ann = _isotp_annotation(row)
-        if isotp_ann:
-            j_decode = f"{j_decode}  {isotp_ann}" if j_decode else isotp_ann
-
-        # Determine type label
-        type_label = "J1939" if row.is_extended else "RAW  "
-
-        hex_str = " ".join(f"{b:02X}" for b in row.raw_data)
-        if j_decode:
-            click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  {type_label}  {j_decode}  {hex_str}")
-        else:
-            click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  {type_label}  {hex_str}")
-
-        # UDS decode line (below J1939 line)
-        if row.uds is not None:
-            click.echo(f"{_INDENT}UDS    {row.uds.summary()}")
-
+        _print_trace_row(row)
     click.echo(_SEP)
+
+
+def _print_trace_row(row: TraceRow) -> None:
+    ts_str = f"{row.timestamp:12.6f}"
+    dir_str = row.direction.value
+    id_str = f"{row.can_id:08X}"
+
+    if row.is_error:
+        click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  ERROR  エラーフレーム")
+        return
+
+    j_decode = row.j1939.summary() if row.j1939 else ""
+    isotp_ann = _isotp_annotation(row)
+    if isotp_ann:
+        j_decode = f"{j_decode}  {isotp_ann}" if j_decode else isotp_ann
+
+    type_label = "J1939" if row.is_extended else "RAW  "
+    hex_str = " ".join(f"{b:02X}" for b in row.raw_data)
+    if j_decode:
+        click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  {type_label}  {j_decode}  {hex_str}")
+    else:
+        click.echo(f"{ts_str}  {dir_str:3}  {id_str:10}  {type_label}  {hex_str}")
+
+    if row.uds is not None:
+        click.echo(f"{_INDENT}UDS    {row.uds.summary()}")
 
 
 def _isotp_annotation(row: TraceRow) -> str:
