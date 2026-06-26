@@ -1,6 +1,29 @@
 # can-diag
 
-CAN バスログ解析・診断統合 CLI ツール。UDS/J1939 デコード、ISO-TP 再組立て、リアルタイム送受信、ログリプレイに対応。
+CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP 再組立て、リアルタイム送受信、ログリプレイ、GUI に対応。
+
+---
+
+## 目次
+
+- [特徴](#特徴)
+- [インストール](#インストール)
+- [クイックスタート](#クイックスタート（ハードウェア不要）)
+- [GUI](#gui--can-diag-gui)
+- [コマンドリファレンス](#コマンドリファレンス)
+  - [analyze — オフラインログ解析](#can-diag-analyze--オフラインログ解析)
+  - [live — リアルタイム受信](#can-diag-live--リアルタイム受信)
+  - [replay — ログリプレイ](#can-diag-replay--ログリプレイ)
+  - [send raw — 生フレーム送信](#can-diag-send-raw--生フレーム送信)
+  - [send uds — UDS 送信](#can-diag-send-uds--uds-送信)
+  - [send j1939 — J1939 フレーム送信](#can-diag-send-j1939--j1939-フレーム送信)
+  - [send list — 対話型送信](#can-diag-send-list--対話型メッセージ送信)
+- [設定ファイル](#設定ファイル-yaml)
+- [ハードウェア接続](#ハードウェア接続)
+- [CAN ログの保存](#can-ログの保存)
+- [ライセンス](#ライセンス)
+
+---
 
 ## 特徴
 
@@ -9,14 +32,14 @@ CAN バスログ解析・診断統合 CLI ツール。UDS/J1939 デコード、I
 | **オフラインログ解析** | candump / Vector ASC / BLF / CSV を読み込み、UDS/J1939 を自動デコード |
 | **ISO-TP 再組立て** | FF/CF/FC フレームを自動検出・再組立て |
 | **UDS デコード** | SID・DID・NRC を人間可読テキストで表示 |
-| **J1939 デコード** | 29bit 拡張フレームから PGN / SA / DA を自動解析 |
-| **統計** | バスロード・フレーム周期（mean/max/σ）・エラー数 |
-| **HTML レポート** | 統計グラフとサマリー表を HTML ファイルに出力 |
-| **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示 |
-| **ログ自動保存** | 受信ログを candump / ASC / JSON Lines で保存 |
+| **J1939 デコード** | 29-bit 拡張フレームから PGN / SA / DA を自動解析 |
+| **統計・HTML レポート** | バスロード・フレーム周期・エラー数を集計し HTML ファイルに出力 |
+| **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示。ログ自動保存対応 |
 | **フレーム送信** | 生フレーム / UDS(ISO-TP) / J1939 の送信 |
 | **ログリプレイ** | ログファイルを時刻順に再生して送信 |
 | **対話型送信** | メッセージ一覧から選択・周期送信 |
+| **GUI** | PySide6 製のデスクトップ GUI（オプション） |
+| **CLI / CI 対応** | GUI なしでも全 CLI 機能を利用可能。CI パイプラインでそのまま使用可 |
 | **クロスプラットフォーム** | macOS / Windows / Linux 対応 |
 
 ---
@@ -24,33 +47,83 @@ CAN バスログ解析・診断統合 CLI ツール。UDS/J1939 デコード、I
 ## インストール
 
 ```bash
+# CLI のみ（CI 環境・サーバー等）
 pip install can-diag
+
+# GUI も使う場合
+pip install "can-diag[gui]"
+
+# CAN ハードウェアを使う場合（CLI・GUI 共通）
+pip install "can-diag[pcan]"    # PEAK PCAN-USB
+pip install "can-diag[kvaser]"  # Kvaser
+
+# 組み合わせインストール
+pip install "can-diag[gui,pcan]"
 ```
 
-CAN ハードウェアを使う場合:
-
-```bash
-pip install "can-diag[pcan]"   # PEAK PCAN-USB
-pip install "can-diag[kvaser]" # Kvaser
-```
+> **CLI と GUI は独立しています。** `pip install can-diag`（GUI なし）でも全コマンドは動作します。
+> CI パイプラインでは `pip install can-diag` だけで十分です。
 
 ---
 
 ## クイックスタート（ハードウェア不要）
 
-`examples/` にサンプルファイルが含まれています。仮想インターフェースを使えば CAN HW なしで動作確認できます。
+`examples/` にサンプルファイルが付属しています。仮想インターフェース（`virtual`）を使えば CAN HW なしで全機能を試せます。
 
 ```bash
-# ログファイルを解析（UDS/J1939 デコード + 統計表示）
+# 1. サンプルログを解析（UDS/J1939 デコード + 統計表示）
 can-diag analyze examples/sample.asc
 
-# リプレイ（サンプルログを仮想バスに送信）
+# 2. サンプルログをリプレイ（仮想バスに送信）
 can-diag replay examples/sample.asc --interface virtual
 
-# 設定ファイルを使ったリアルタイム受信
+# 3. 設定ファイルをコピーしてリアルタイム受信
 cp examples/can-diag.yaml can-diag.yaml
 can-diag live --config can-diag.yaml
+
+# 4. GUI を起動（pip install "can-diag[gui]" が必要）
+can-diag gui
 ```
+
+---
+
+## GUI — `can-diag gui`
+
+```bash
+pip install "can-diag[gui]"
+can-diag gui
+```
+
+### 画面構成
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│ interface: [virtual ▾]  channel: [0]  bitrate: [500000 bps]         │
+│                                      [▶ 開始]  [■ 停止]             │
+├──────────────────────────────────────────────────────────────────────┤
+│  [Trace]  [統計]  [送信]  [ログ解析]                                 │
+├──────────────────────────────────────────────────────────────────────┤
+│ (選択したタブのコンテンツ)                                            │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+### タブ機能
+
+| タブ | 機能 |
+|-----|------|
+| **Trace** | リアルタイム受信フレームの一覧表示。CAN-ID フィルタ・UDS/J1939 デコード・自動スクロール |
+| **統計** | 受信フレーム数（合計/RX/TX/エラー）・バスロードメーター（直近 1 秒） |
+| **送信** | Raw / UDS(ISO-TP) / J1939 フレームの送信フォーム。応答ログ表示 |
+| **ログ解析** | ファイル選択 → オフライン解析 → 統計サマリー＋デコード結果テーブル表示 |
+
+### 操作手順
+
+1. ツールバーで `interface` / `channel` / `bitrate` を設定
+2. **▶ 開始** をクリックして CAN バスに接続
+3. Trace タブでフレームをリアルタイム確認
+4. **■ 停止** で切断
+
+> ログ解析タブは接続不要。ファイルを選んで「解析開始」だけで使えます。
 
 ---
 
@@ -64,7 +137,7 @@ CANログファイルを読み込み、UDS/J1939 デコード・統計・レポ�
 can-diag analyze [OPTIONS] INPUT_FILE
 ```
 
-対応フォーマット: `.log`（candump）/ `.asc`（Vector ASC）/ `.blf`（BLF）/ `.csv`
+**対応フォーマット:** `.log`（candump）/ `.asc`（Vector ASC）/ `.blf`（BLF）/ `.csv`
 
 | オプション | デフォルト | 説明 |
 |-----------|-----------|------|
@@ -94,31 +167,36 @@ can-diag analyze trace.log --filter-pgn FECA
 # HTML レポートと CSV を同時出力
 can-diag analyze trace.asc --output-html report.html --output-csv decoded.csv
 
-# タイムスタンプ範囲を指定
+# タイムスタンプ範囲を指定して抽出
 can-diag analyze trace.log --ts-start 10.0 --ts-end 20.0
+
+# UDS のみデコード（J1939 デコードを無効化）
+can-diag analyze trace.asc --no-j1939
+
+# CI パイプラインでの利用例（終了コードでエラー検出）
+can-diag analyze trace.log --no-stats --output-csv result.csv
 ```
 
 **出力例:**
 
 ```
-can-diag v0.1.0  |  Input: trace.asc  |  Frames: 8  |  Duration: 0.200s
+can-diag v0.1.0  |  Input: sample.asc  |  Frames: 8  |  Duration: 0.200s
 ────────────────────────────────────────────────────────────────────────────
-TIMESTAMP     DIR  CAN-ID      TYPE     DECODE
+TIMESTAMP     DIR  CAN-ID      DECODE
 ────────────────────────────────────────────────────────────────────────────
- 0.000100     RX   18DADAF9    J1939    PGN=0xDADA  SA=0xF9  DA=0xDA
-                               UDS      >> DiagnosticSessionControl REQ  session=0x01
- 0.003500     TX   18DAF9DA    J1939    PGN=0xDADA  SA=0xDA  DA=0xF9
-                               UDS      << DiagnosticSessionControl RSP [POS]
- 0.050000     RX   18DADAF9    J1939    PGN=0xDADA  SA=0xF9  DA=0xDA
-                               UDS      [ISO-TP FF] total=10
- 0.050020     TX   18DAF9DA    J1939    [ISO-TP FC]
- 0.050040     RX   18DADAF9    J1939    [ISO-TP CF] SN=1
-                               UDS      >> ReadDataByIdentifier REQ  DID=0xF190
- 0.072000     TX   18DAF9DA    J1939    UDS      << ReadDataByIdentifier RSP [POS]  DID=0xF190
- 0.100000     RX   18FECA00    J1939    PGN=0xFECA  SA=0x00  DA=0xFF (broadcast)
- 0.200000     RX   18FECA00    J1939    PGN=0xFECA  SA=0x00  DA=0xFF (broadcast)
+ 0.000100     RX   18DADAF9    J1939: PGN=0xDADA SA=0xF9 DA=0xDA
+                               UDS >> DiagnosticSessionControl REQ session=0x01
+ 0.003500     TX   18DAF9DA    J1939: PGN=0xDADA SA=0xDA DA=0xF9
+                               UDS << DiagnosticSessionControl RSP [POS]
+ 0.050000     RX   18DADAF9    [ISO-TP FF] total=10
+ 0.050020     TX   18DAF9DA    [ISO-TP FC]
+ 0.050040     RX   18DADAF9    [ISO-TP CF] SN=1
+                               UDS >> ReadDataByIdentifier REQ DID=0xF190
+ 0.072000     TX   18DAF9DA    UDS << ReadDataByIdentifier RSP [POS] DID=0xF190
+ 0.100000     RX   18FECA00    J1939: PGN=0xFECA SA=0x00 DA=0xFF (broadcast)
+ 0.200000     RX   18FECA00    J1939: PGN=0xFECA SA=0x00 DA=0xFF (broadcast)
 
-[STATS] Frames: 8  |  Duration: 0.200s  |  Errors: 0
+[STATS] Busload: 0.1% avg  |  Max: 0.3%  |  Errors: 0  |  Frames: 8
 ```
 
 ---
@@ -143,36 +221,36 @@ can-diag live [OPTIONS]
 | `--filter-direction [RX\|TX]` | 方向フィルタ |
 | `--log-file PATH` | ログ保存先（拡張子: `.log` / `.asc` / `.jsonl`） |
 
+Ctrl+C で停止します。
+
 **使用例:**
 
 ```bash
 # 設定ファイルを使ってリアルタイム受信
 can-diag live --config can-diag.yaml
 
-# オプションで直接指定
+# オプションで直接指定（設定ファイル不要）
 can-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
 
-# 受信ログをファイルに保存（candump 形式）
+# 受信しながらファイルに保存（candump 形式）
 can-diag live --config can-diag.yaml --log-file trace.log
 
-# 受信ログを Vector ASC 形式で保存
+# 受信しながら Vector ASC 形式で保存
 can-diag live --config can-diag.yaml --log-file trace.asc
 
-# 受信ログを JSON Lines 形式で保存
+# 受信しながら JSON Lines 形式で保存
 can-diag live --config can-diag.yaml --log-file trace.jsonl
 
 # RX フレームのみ表示しつつ ASC で保存
 can-diag live --config can-diag.yaml --filter-direction RX --log-file rx_only.asc
 ```
 
-Ctrl+C で停止します。`--log-file` を指定した場合、停止時にファイルを正常にクローズします（ASC 形式は `end of measurement` フッタを書き込みます）。
-
-**ログ形式の特徴:**
+**ログ保存形式:**
 
 | 拡張子 | 形式 | 特徴 |
 |--------|------|------|
 | `.log` | candump | テキスト。`can-diag replay` でそのまま再生可能 |
-| `.asc` | Vector ASC | テキスト。CANalyzer/CANoe と互換 |
+| `.asc` | Vector ASC | テキスト。CANalyzer / CANoe と互換 |
 | `.jsonl` | JSON Lines | 構造化ログ。1行1フレームで JSON パース可能 |
 
 ---
@@ -199,7 +277,7 @@ can-diag replay [OPTIONS] INPUT_FILE
 **使用例:**
 
 ```bash
-# 1倍速でリプレイ
+# 1倍速でリプレイ（仮想バス）
 can-diag replay examples/sample.asc --config can-diag.yaml
 
 # 2倍速でリプレイ
@@ -271,6 +349,16 @@ can-diag send uds --config can-diag.yaml --id 18DADAF9 10 03
 can-diag send uds --config can-diag.yaml --id 18DADAF9 --timeout 5.0 22 F1 90
 ```
 
+**UDS サービス ID 早見表:**
+
+| SID | サービス名 | ペイロード例 |
+|-----|-----------|------------|
+| `10 01` | DiagnosticSessionControl (Default) | `10 01` |
+| `10 03` | DiagnosticSessionControl (Extended) | `10 03` |
+| `22 F1 90` | ReadDataByIdentifier (VIN) | `22 F1 90` |
+| `3E 00` | TesterPresent | `3E 00` |
+| `11 01` | ECUReset (HardReset) | `11 01` |
+
 ---
 
 ### `can-diag send j1939` — J1939 フレーム送信
@@ -292,25 +380,30 @@ can-diag send j1939 [OPTIONS] DATA_HEX...
 | `--da TEXT` | — | Destination Address（hex）**必須** |
 | `--priority INTEGER` | `6` | 優先度（0–7） |
 
-**使用例:**
-
-```bash
-# PGN=0xF004, SA=0xF9, DA=0xDA → CAN ID=0x18F004F9 で送信
-can-diag send j1939 --config can-diag.yaml \
-  --pgn F004 --sa F9 --da DA 22 F1 90
-
-# ブロードキャスト（DA=FF）
-can-diag send j1939 --config can-diag.yaml \
-  --pgn FECA --sa 00 --da FF FE CA 00 00 00 00 00
-```
-
 **CAN ID の自動計算:**
 
 ```
-Priority(3bit) | PGN(18bit) | SA(8bit) = 29bit 拡張フレーム
+29-bit 拡張フレーム = Priority(3bit) | PGN(18bit) | SA(8bit)
 
 例: Priority=6, PGN=0xF004, SA=0xF9, DA=0xDA
-  → CAN ID = 0x18F004F9
+  PF=0xF0 < 0xF0 → PDU1形式（DA を PGN の PS バイトに埋め込み）
+  → CAN ID = 0x18F0DAF9
+```
+
+**使用例:**
+
+```bash
+# PDU1形式（DA=0xDA を PGN に埋め込み）
+can-diag send j1939 --config can-diag.yaml \
+  --pgn F004 --sa F9 --da DA 22 F1 90
+
+# PDU2形式（ブロードキャスト、DA=FF）
+can-diag send j1939 --config can-diag.yaml \
+  --pgn FECA --sa 00 --da FF FE CA 00 00 00 00 00
+
+# 優先度を変更（デフォルト: 6）
+can-diag send j1939 --config can-diag.yaml \
+  --pgn F004 --sa F9 --da DA --priority 3 22 F1 90
 ```
 
 ---
@@ -341,10 +434,10 @@ can-diag send list --config can-diag.yaml
 **操作方法:**
 
 ```
-No.  名前               CAN-ID      データ       周期
-  1  TesterPresent      18DADAF9    02 3E 00       -
-  2  ReadVIN            18DADAF9    03 22 F1 90    -
-  3  EngineRPM_req      18FF0001    01 0C        100ms
+No.  名前               CAN-ID      データ         周期
+  1  TesterPresent      18DADAF9    02 3E 00         -
+  2  ReadVIN            18DADAF9    03 22 F1 90      -
+  3  EngineRPM_req      18FF0001    01 0C          100ms
 選択 (s=再表示, q=終了) > 1
 >> 送信: 18DADAF9  02 3E 00
 
@@ -353,21 +446,26 @@ No.  名前               CAN-ID      データ       周期
 
 選択 (s=再表示, q=終了) > 3
 >> 周期送信停止: EngineRPM_req
+
+選択 (s=再表示, q=終了) > q
 ```
 
 | 入力 | 動作 |
 |------|------|
-| 番号（例: `1`） | 単発送信 / 周期送信トグル（`interval_ms` 指定のもの） |
+| 番号（例: `1`） | 単発送信（`interval_ms: null` の場合）/ 周期送信トグル（`interval_ms` 指定の場合） |
 | `s` | メッセージ一覧を再表示 |
 | `q` / Ctrl+C / EOF | 終了（周期送信も全停止） |
-
-メッセージ定義は設定ファイルの `messages` セクションで行います（`examples/can-diag.yaml` 参照）。
 
 ---
 
 ## 設定ファイル（YAML）
 
-`can-diag live` / `can-diag send` 系コマンドは YAML 設定ファイルに対応しています。
+`can-diag live` / `can-diag send` 系コマンド / GUI はすべて YAML 設定ファイルに対応しています。
+
+```bash
+# サンプルをコピーして使う
+cp examples/can-diag.yaml can-diag.yaml
+```
 
 ```yaml
 # バス接続
@@ -375,7 +473,7 @@ interface: virtual   # virtual / pcan / kvaser
 channel: 0
 bitrate: 500000
 
-# デコード設定
+# デコード設定（live / send list / GUI で使用）
 decode:
   uds: true
   j1939: true
@@ -383,29 +481,30 @@ decode:
 # フィルタ（live コマンド用）
 filters:
   direction: null    # null / RX / TX
-  ids: []
-  pgns: []
+  ids: []            # 例: [18DADAF9, 18DAF9DA]
+  pgns: []           # 例: [FECA, F004]
 
-# 送信メッセージ定義（send list コマンド用）
+# 送信メッセージ定義（send list / GUI 送信タブ用）
 messages:
   - name: TesterPresent
     can_id: 0x18DADAF9
     data: [0x02, 0x3E, 0x00]
-    interval_ms: null      # null=単発, 数値=周期送信[ms]
+    interval_ms: null      # null=単発送信
 
   - name: EngineRPM_req
     can_id: 0x18FF0001
     data: [0x01, 0x0C]
-    interval_ms: 100
+    interval_ms: 100       # 100ms 周期で送信（再選択で停止）
 ```
 
-詳細なコメント付きサンプルは `examples/can-diag.yaml` を参照してください。
-
-CLI オプションは設定ファイルの値を常に上書きできます:
+**CLI オプションは設定ファイルの値を常に上書きできます:**
 
 ```bash
+# 設定ファイルの interface だけ pcan に上書き
 can-diag live --config can-diag.yaml --interface pcan --bitrate 250000
 ```
+
+詳細なコメント付きサンプルは [`examples/can-diag.yaml`](examples/can-diag.yaml) を参照してください。
 
 ---
 
@@ -413,9 +512,36 @@ can-diag live --config can-diag.yaml --interface pcan --bitrate 250000
 
 | ハードウェア | interface 値 | 追加手順 |
 |------------|-------------|---------|
-| PEAK PCAN-USB | `pcan` | PCANドライバ + `pip install "can-diag[pcan]"` |
-| Kvaser | `kvaser` | Kvaserドライバ + `pip install "can-diag[kvaser]"` |
+| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install "can-diag[pcan]"` |
+| Kvaser | `kvaser` | Kvaser ドライバ + `pip install "can-diag[kvaser]"` |
 | 仮想バス（テスト用） | `virtual` | 追加手順なし |
+
+実機接続後は `interface` を変更するだけでコードの変更は不要です:
+
+```bash
+# 開発時（仮想バス）
+can-diag live --interface virtual
+
+# 実機接続時（PCAN）
+can-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+```
+
+---
+
+## CAN ログの保存
+
+`can-diag live` の `--log-file` オプションで受信ログをファイルに保存できます。保存したファイルは `can-diag replay` / `can-diag analyze` / GUI のログ解析タブでそのまま使えます。
+
+```bash
+# 受信しながら candump 形式で保存
+can-diag live --config can-diag.yaml --log-file trace.log
+
+# 保存したログを解析
+can-diag analyze trace.log
+
+# 保存したログをリプレイ
+can-diag replay trace.log --config can-diag.yaml
+```
 
 ---
 

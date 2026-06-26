@@ -580,3 +580,22 @@ def _print_stats(result: AnalysisResult) -> None:
     nrc = sum(cast(int, r.get("neg_count", 0)) for r in result.uds_summary)
     if result.uds_summary:
         click.echo(f"[UDS]   リクエスト: {uds_req}  |  NRC検出: {nrc}")
+
+
+# ---------------------------------------------------------------------------
+# gui command
+# ---------------------------------------------------------------------------
+
+@main.command()
+def gui() -> None:  # pragma: no cover
+    """PySide6 GUI を起動する。pip install "can-diag[gui]" が必要。"""
+    try:
+        from can_diag.gui.app import run_gui
+    except ImportError:
+        click.echo(
+            'エラー: GUI には PySide6 が必要です。'
+            '  pip install "can-diag[gui]" を実行してください。',
+            err=True,
+        )
+        sys.exit(1)
+    run_gui()
