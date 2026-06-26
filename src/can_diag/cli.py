@@ -14,6 +14,7 @@ from can_diag.bus import open_bus
 from can_diag.config import CanDiagConfig, load_config
 from can_diag.filter import FrameFilter
 from can_diag.live import can_msg_to_frame, receive_loop
+from can_diag.log_writer import SUPPORTED_SUFFIXES, open_log_writer
 from can_diag.model import CanFrame, Direction
 from can_diag.pipeline import run
 from can_diag.replay import compute_delays, replay_frames
@@ -127,6 +128,12 @@ def analyze(
     type=click.Choice(["RX", "TX"], case_sensitive=False),
     default=None, help="方向フィルタ (RX / TX)",
 )
+@click.option(
+    "--log-file", "log_file",
+    type=click.Path(path_type=Path),
+    default=None,
+    help=f"受信ログの保存先ファイル (対応拡張子: {', '.join(SUPPORTED_SUFFIXES)})",
+)
 def live(
     config_path: Path | None,
     interface: str | None,
@@ -136,6 +143,7 @@ def live(
     j1939_flag: bool | None,
     filter_ids: tuple[str, ...],
     filter_dir: str | None,
+    log_file: Path | None,
 ) -> None:
     """リアルタイムでCANフレームを受信してデコード表示する。"""
     cfg = load_config(config_path) if config_path else CanDiagConfig()
@@ -162,14 +170,24 @@ def live(
         f"  channel={cfg.bus.channel}  bitrate={cfg.bus.bitrate}",
         err=True,
     )
+    if log_file is not None:
+        click.echo(f"ログ保存先: {log_file}", err=True)
     click.echo("Ctrl+C で停止", err=True)
     _print_trace_header()
 
     stop_event = threading.Event()
 
+    try:
+        log_writer = open_log_writer(log_file, interface=cfg.bus.interface) if log_file else None
+    except ValueError as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
     def on_frame(frame: CanFrame) -> None:
         if filt is not None and not filt.match(frame):
             return
+        if log_writer is not None:
+            log_writer.write(frame)
         rows = build_trace_rows([frame], enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
         for row in rows:
             _print_trace_row(row)
@@ -183,6 +201,9 @@ def live(
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
+    finally:
+        if log_writer is not None:
+            log_writer.close()
 
 
 # ---------------------------------------------------------------------------
