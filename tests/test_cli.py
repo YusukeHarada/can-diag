@@ -382,3 +382,186 @@ def test_live_on_frame_processes_and_filters() -> None:
         direction=Direction.TX, is_extended=True,
     )
     on_frame(tx_frame)
+
+# ---------------------------------------------------------------------------
+# send command tests
+# ---------------------------------------------------------------------------
+
+def _make_mock_send_bus() -> MagicMock:
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    return mock_bus
+
+
+def test_send_raw_basic() -> None:
+    """[send raw] open_bus が呼ばれ、bus.send が実行されること。"""
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "raw", "--interface", "virtual", "--id", "18FF0001", "01", "02"],
+        )
+    assert result.exit_code == 0
+    assert "18FF0001" in result.output
+    mock_bus.send.assert_called_once()
+
+
+def test_send_raw_standard_frame() -> None:
+    """[send raw] --standard で 11-bit フレームが送信されること。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["send", "raw", "--interface", "virtual", "--id", "123",
+             "AA", "--standard"],
+        )
+    msg: can_module.Message = mock_bus.send.call_args[0][0]
+    assert msg.is_extended_id is False
+
+
+def test_send_raw_exception_exits_with_error() -> None:
+    """[send raw] open_bus が例外を送出するとエラー終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "raw", "--interface", "pcan", "--id", "18FF0001", "01"],
+        )
+    assert result.exit_code == 1
+    assert "エラー" in result.output
+
+
+def test_send_uds_with_response() -> None:
+    """[send uds] 応答を受信したとき trace 行が表示されること。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    mock_msg = MagicMock(spec=can_module.Message)
+    mock_msg.arbitration_id = 0x18DAF9DA
+    mock_msg.data = bytearray([0x03, 0x7F, 0x22, 0x31, 0x00, 0x00, 0x00, 0x00])
+    mock_msg.is_extended_id = True
+    mock_msg.is_rx = True
+    mock_msg.is_error_frame = False
+    mock_msg.timestamp = 0.5
+    mock_bus.recv.return_value = mock_msg
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "uds", "--interface", "virtual",
+             "--id", "18DADAF9", "22", "F1", "90"],
+        )
+    assert result.exit_code == 0
+    assert "18DADAF9" in result.output
+    assert "18DAF9DA" in result.output
+
+
+def test_send_uds_timeout() -> None:
+    """[send uds] タイムアウトした場合にメッセージが表示されること。"""
+    mock_bus = _make_mock_send_bus()
+    mock_bus.recv.return_value = None
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "uds", "--interface", "virtual",
+             "--id", "18DADAF9", "22", "F1", "90",
+             "--timeout", "0.1"],
+        )
+    assert result.exit_code == 0
+    assert "タイムアウト" in result.output
+
+
+def test_send_uds_exception_exits_with_error() -> None:
+    """[send uds] 例外でエラー終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("エラー")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "uds", "--interface", "virtual",
+             "--id", "18DADAF9", "22", "F1", "90"],
+        )
+    assert result.exit_code == 1
+
+
+def test_send_j1939_basic() -> None:
+    """[send j1939] CAN ID が自動計算されて送信されること。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "j1939", "--interface", "virtual",
+             "--pgn", "F004", "--sa", "F9", "--da", "DA", "01", "0C"],
+        )
+    assert result.exit_code == 0
+    # PGN=0xF004 (PF=0xF0≥0xF0 → broadcast, DA 不要), SA=0xF9, priority=6
+    # CAN ID = 0x18F004F9
+    assert "18F004F9" in result.output
+    msg: can_module.Message = mock_bus.send.call_args[0][0]
+    assert msg.arbitration_id == 0x18F004F9
+
+
+def test_send_j1939_pdu1_da_embedded() -> None:
+    """[send j1939] PDU1 (PF<0xF0) では DA が PGN の PS バイトに埋め込まれること。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["send", "j1939", "--interface", "virtual",
+             "--pgn", "DA00", "--sa", "F9", "--da", "DA", "01"],
+        )
+    # PF=0xDA < 0xF0 → PS(DA byte) を --da=0xDA で置き換え
+    # PGN = (0xDA00 & 0x3FF00) | 0xDA = 0xDADA, CAN ID = 0x18DADAF9
+    msg: can_module.Message = mock_bus.send.call_args[0][0]
+    assert msg.arbitration_id == 0x18DADAF9
+
+
+def test_send_j1939_exception_exits_with_error() -> None:
+    """[send j1939] 例外でエラー終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["send", "j1939", "--interface", "pcan",
+             "--pgn", "F004", "--sa", "F9", "--da", "FF", "01"],
+        )
+    assert result.exit_code == 1
+
+
+def test_send_with_config_file() -> None:
+    """[send raw] --config でバス設定が読み込まれること。"""
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open:
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["send", "raw",
+             "--config", str(FIXTURES / "sample-config.yaml"),
+             "--id", "18FF0001", "01"],
+        )
+    mock_open.assert_called_once_with("virtual", 0, 500000)
+
+
+def test_send_raw_config_overrides_channel_bitrate() -> None:
+    """[send raw] --channel/--bitrate が設定ファイルを上書きすること。"""
+    mock_bus = _make_mock_send_bus()
+    with patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open:
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            [
+                "send", "raw",
+                "--config", str(FIXTURES / "sample-config.yaml"),
+                "--channel", "PCAN_USBBUS1",
+                "--bitrate", "250000",
+                "--id", "18FF0001", "01",
+            ],
+        )
+    mock_open.assert_called_once_with("virtual", "PCAN_USBBUS1", 250000)

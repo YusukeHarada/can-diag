@@ -13,11 +13,12 @@ from can_diag import __version__
 from can_diag.bus import open_bus
 from can_diag.config import CanDiagConfig, load_config
 from can_diag.filter import FrameFilter
-from can_diag.live import receive_loop
+from can_diag.live import can_msg_to_frame, receive_loop
 from can_diag.model import CanFrame, Direction
 from can_diag.pipeline import run
 from can_diag.report import csv_writer
 from can_diag.report import html as html_report
+from can_diag.sender import build_j1939_can_id, recv_response, send_isotp, send_raw_frame
 from can_diag.stats import AnalysisResult
 from can_diag.trace import TraceRow, build_trace_rows
 
@@ -177,6 +178,154 @@ def live(
     except KeyboardInterrupt:
         stop_event.set()
         click.echo("\n停止しました", err=True)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# send command group
+# ---------------------------------------------------------------------------
+
+@main.group()
+def send() -> None:
+    """CANフレームを送信する (raw / uds / j1939)。"""
+
+
+def _send_bus_options(f: click.decorators.FC) -> click.decorators.FC:
+    """send サブコマンド共通のバス接続オプションを付与するデコレータ。"""
+    f = click.option(
+        "--config", "config_path",
+        type=click.Path(exists=True, path_type=Path),
+        default=None, help="設定ファイル (YAML)",
+    )(f)
+    f = click.option("--interface", default=None, help="CANインターフェース")(f)
+    f = click.option("--channel", default=None, help="チャンネル")(f)
+    f = click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")(f)
+    return f
+
+
+def _resolve_bus_cfg(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+) -> CanDiagConfig:
+    cfg = load_config(config_path) if config_path else CanDiagConfig()
+    if interface is not None:
+        cfg.bus.interface = interface
+    if channel is not None:
+        cfg.bus.channel = channel
+    if bitrate is not None:
+        cfg.bus.bitrate = bitrate
+    return cfg
+
+
+@send.command(name="raw")
+@_send_bus_options
+@click.option("--id", "can_id_hex", required=True, help="CAN ID (hex, 例: 18FF0001)")
+@click.option("--standard", is_flag=True, default=False, help="11-bit 標準フレームとして送信")
+@click.argument("data_hex", nargs=-1, required=True)
+def send_raw(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    can_id_hex: str,
+    standard: bool,
+    data_hex: tuple[str, ...],
+) -> None:
+    """生の CAN フレームを送信する。DATA: 送信バイト列 (hex, 例: 01 02 03)"""
+    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    can_id = int(can_id_hex, 16)
+    data = bytes(int(b, 16) for b in data_hex)
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            send_raw_frame(bus, can_id, data, is_extended=not standard)
+        hex_str = " ".join(f"{b:02X}" for b in data)
+        click.echo(f"送信: {can_id:08X}  {hex_str}")
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+
+@send.command(name="uds")
+@_send_bus_options
+@click.option("--id", "can_id_hex", required=True, help="送信先 CAN ID (hex)")
+@click.option("--timeout", "timeout_s", type=float, default=2.0, show_default=True,
+              help="応答待ちタイムアウト [s]")
+@click.argument("data_hex", nargs=-1, required=True)
+def send_uds(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    can_id_hex: str,
+    timeout_s: float,
+    data_hex: tuple[str, ...],
+) -> None:
+    """UDS リクエストを ISO-TP で送信し、応答を受信してデコード表示する。
+
+    DATA: UDS ペイロードバイト列 (hex, 例: 22 F1 90)
+    """
+    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    can_id = int(can_id_hex, 16)
+    data = bytes(int(b, 16) for b in data_hex)
+    hex_str = " ".join(f"{b:02X}" for b in data)
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            send_isotp(bus, can_id, data)
+            click.echo(f"送信: {can_id:08X}  {hex_str}")
+            msg = recv_response(bus, timeout=timeout_s)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+    if msg is None:
+        click.echo(f"タイムアウト ({timeout_s}s): 応答なし", err=True)
+        return
+
+    frame = can_msg_to_frame(msg)
+    rows = build_trace_rows([frame], enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
+    _print_trace(rows)
+
+
+@send.command(name="j1939")
+@_send_bus_options
+@click.option("--pgn", "pgn_hex", required=True, help="PGN (hex, 例: F004)")
+@click.option("--sa", "sa_hex", required=True, help="Source Address (hex, 例: F9)")
+@click.option("--da", "da_hex", required=True, help="Destination Address (hex, 例: DA)")
+@click.option("--priority", type=int, default=6, show_default=True, help="優先度 (0-7)")
+@click.argument("data_hex", nargs=-1, required=True)
+def send_j1939(
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    pgn_hex: str,
+    sa_hex: str,
+    da_hex: str,
+    priority: int,
+    data_hex: tuple[str, ...],
+) -> None:
+    """J1939 フレームを送信する (PGN/SA/DA から CAN ID を自動計算)。DATA: 送信バイト列 (hex)"""
+    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    pgn = int(pgn_hex, 16)
+    sa = int(sa_hex, 16)
+    da = int(da_hex, 16)
+    data = bytes(int(b, 16) for b in data_hex)
+
+    # J1939 PDU1 (DA 指定): PGN の PS バイトを DA で置き換える
+    pf = (pgn >> 8) & 0xFF
+    if pf < 0xF0:
+        pgn = (pgn & 0x3FF00) | da
+
+    can_id = build_j1939_can_id(priority, pgn, sa)
+    hex_str = " ".join(f"{b:02X}" for b in data)
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            send_raw_frame(bus, can_id, data)
+        click.echo(f"送信: {can_id:08X}  {hex_str}  (PGN={pgn:04X} SA={sa:02X} DA={da:02X})")
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
