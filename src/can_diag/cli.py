@@ -16,6 +16,7 @@ from can_diag.filter import FrameFilter
 from can_diag.live import can_msg_to_frame, receive_loop
 from can_diag.model import CanFrame, Direction
 from can_diag.pipeline import run
+from can_diag.replay import compute_delays, replay_frames
 from can_diag.report import csv_writer
 from can_diag.report import html as html_report
 from can_diag.sender import build_j1939_can_id, recv_response, send_isotp, send_raw_frame
@@ -181,6 +182,89 @@ def live(
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# replay command
+# ---------------------------------------------------------------------------
+
+@main.command()
+@click.argument("input_file", type=click.Path(exists=True, path_type=Path))
+@click.option(
+    "--config", "config_path",
+    type=click.Path(exists=True, path_type=Path),
+    default=None, help="設定ファイル (YAML)",
+)
+@click.option("--interface", default=None, help="CANインターフェース")
+@click.option("--channel", default=None, help="チャンネル")
+@click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")
+@click.option("--speed", type=float, default=1.0, show_default=True,
+              help="再生速度倍率 (例: 2.0 = 2倍速)")
+@click.option("--filter-id", "filter_ids", multiple=True, help="送信する CAN ID フィルタ (hex)")
+@click.option("--uds/--no-uds", "uds_flag", default=True, help="UDSデコード表示")
+@click.option("--j1939/--no-j1939", "j1939_flag", default=True, help="J1939デコード表示")
+def replay(
+    input_file: Path,
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    speed: float,
+    filter_ids: tuple[str, ...],
+    uds_flag: bool,
+    j1939_flag: bool,
+) -> None:
+    """CANログファイルをタイムスタンプ順に再生して送信する。"""
+    cfg = load_config(config_path) if config_path else CanDiagConfig()
+    if interface is not None:
+        cfg.bus.interface = interface
+    if channel is not None:
+        cfg.bus.channel = channel
+    if bitrate is not None:
+        cfg.bus.bitrate = bitrate
+
+    filt = _build_filter(filter_ids, (), None, None, None)
+
+    try:
+        _, _, frames = run(input_file, filt, enable_uds=False, enable_j1939=False)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+    if not frames:
+        click.echo("送信するフレームがありません", err=True)
+        return
+
+    delays = compute_delays(frames)
+    click.echo(
+        f"can-diag {__version__}  |  Replay: {input_file.name}"
+        f"  |  Frames: {len(frames)}  |  Speed: {speed}x",
+        err=True,
+    )
+    click.echo("Ctrl+C で停止", err=True)
+    _print_trace_header()
+
+    stop_event = threading.Event()
+
+    def on_send(frame: CanFrame) -> None:
+        rows = build_trace_rows(
+            [frame], enable_uds=uds_flag, enable_j1939=j1939_flag,
+        )
+        for row in rows:
+            _print_trace_row(row)
+
+    try:
+        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+            replay_frames(bus, frames, delays, speed=speed, on_send=on_send,
+                          stop_event=stop_event)
+    except KeyboardInterrupt:
+        stop_event.set()
+        click.echo("\n停止しました", err=True)
+    except Exception as exc:
+        click.echo(f"エラー: {exc}", err=True)
+        sys.exit(1)
+
+    click.echo(f"\n再生完了: {len(frames)} フレーム送信", err=True)
 
 
 # ---------------------------------------------------------------------------
