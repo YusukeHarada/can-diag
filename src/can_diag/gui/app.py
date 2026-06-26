@@ -174,7 +174,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: object) -> None:
         if self._worker is not None:
             self._worker.stop()
-        super().closeEvent(event)  # type: ignore[arg-type]
+        super().closeEvent(event)
 
 
 def run_gui() -> None:

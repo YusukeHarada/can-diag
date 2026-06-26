@@ -70,6 +70,10 @@ files = ["src", "tests"]
 module = ["numpy.*", "matplotlib.*"]
 follow_imports = "skip"
 
+[[tool.mypy.overrides]]
+module = ["can_diag.gui.*", "PySide6.*"]
+follow_imports = "skip"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
