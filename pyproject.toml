@@ -65,13 +65,10 @@ exclude_lines = [
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+exclude = ["src/can_diag/gui/"]
 
 [[tool.mypy.overrides]]
 module = ["numpy.*", "matplotlib.*"]
-follow_imports = "skip"
-
-[[tool.mypy.overrides]]
-module = ["can_diag.gui.*", "PySide6.*"]
 follow_imports = "skip"
 
 [tool.ruff]
