@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from can_diag.report.html import _busload_chart_b64, _frame_period_rows, render
-from can_diag.stats import AnalysisResult, FrameStats, compute
+from can_diag.stats import FrameStats, compute
 
 
 def test_busload_chart_empty() -> None:
@@ -36,7 +36,7 @@ def test_frame_period_rows_multiple_frames() -> None:
 
 def test_write_decoded_non_uds_payload(tmp_path: Path) -> None:
     """Message with non-UDS payload (u is None) writes row with empty UDS fields."""
-    from can_diag.model import IsoTpMessage, Direction
+    from can_diag.model import Direction, IsoTpMessage
     from can_diag.report.csv_writer import write_decoded
 
     msg = IsoTpMessage(

@@ -21,8 +21,12 @@ def run(
     *,
     enable_uds: bool = True,
     enable_j1939: bool = True,
-) -> tuple[AnalysisResult, list[IsoTpMessage]]:
-    """Run the full analysis pipeline and return (stats, decoded messages)."""
+) -> tuple[AnalysisResult, list[IsoTpMessage], list[CanFrame]]:
+    """Run the full analysis pipeline.
+
+    Returns (stats, iso_tp_messages, frames).
+    frames is the filtered list of raw CAN frames used for trace display.
+    """
     frames: list[CanFrame] = list(load(path))
     if filt is not None:
         frames = list(filter_frames(iter(frames), filt))
@@ -46,7 +50,7 @@ def run(
     if enable_j1939 and frames:
         result.j1939_pgn_summary = _build_j1939_summary(frames)
 
-    return result, messages
+    return result, messages, frames
 
 
 def _build_uds_summary(messages: list[IsoTpMessage]) -> list[dict[str, object]]:

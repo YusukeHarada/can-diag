@@ -2,11 +2,8 @@
 
 from pathlib import Path
 
-import pytest
-
 from can_diag.model import Direction
 from can_diag.reader import candump
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -23,7 +20,8 @@ def test_read_sample_log() -> None:
 
 
 def test_read_ignores_comments() -> None:
-    import tempfile, os
+    import os
+    import tempfile
     content = "# comment\n(1.0) vcan0 18DADAF9#1001\n"
     with tempfile.NamedTemporaryFile(suffix=".log", mode="w", delete=False) as f:
         f.write(content)
@@ -36,7 +34,8 @@ def test_read_ignores_comments() -> None:
 
 
 def test_read_empty_data() -> None:
-    import tempfile, os
+    import os
+    import tempfile
     content = "(1.0) vcan0 18DADAF9#\n"
     with tempfile.NamedTemporaryFile(suffix=".log", mode="w", delete=False) as f:
         f.write(content)
@@ -49,7 +48,8 @@ def test_read_empty_data() -> None:
 
 
 def test_standard_id_not_extended() -> None:
-    import tempfile, os
+    import os
+    import tempfile
     content = "(1.0) vcan0 123#AABB\n"
     with tempfile.NamedTemporaryFile(suffix=".log", mode="w", delete=False) as f:
         f.write(content)
@@ -62,7 +62,8 @@ def test_standard_id_not_extended() -> None:
 
 
 def test_read_skips_malformed_lines() -> None:
-    import tempfile, os
+    import os
+    import tempfile
     content = "this is not a valid candump line\n(1.0) vcan0 123#AABB\n"
     with tempfile.NamedTemporaryFile(suffix=".log", mode="w", delete=False) as f:
         f.write(content)

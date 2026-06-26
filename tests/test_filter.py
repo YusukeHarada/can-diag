@@ -1,7 +1,7 @@
 """Tests for filter.py."""
 
-from can_diag.filter import FrameFilter, apply, _pgn_from_can_id
-from can_diag.model import CanFrame, Direction
+from can_diag.filter import FrameFilter, _pgn_from_can_id, apply
+from can_diag.model import CanFrame
 
 
 def _frame(ts: float, can_id: int, data: bytes = b"\x00") -> CanFrame:

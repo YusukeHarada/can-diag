@@ -3,8 +3,8 @@
 from pathlib import Path
 
 from can_diag.model import Direction
-from can_diag.reader import asc
 from can_diag.pipeline import run
+from can_diag.reader import asc
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -40,21 +40,21 @@ def test_read_asc_j1939_broadcast_frame() -> None:
 
 
 def test_pipeline_with_asc_file() -> None:
-    result, messages = run(FIXTURES / "sample.asc", enable_uds=True, enable_j1939=True)
+    result, messages, _ = run(FIXTURES / "sample.asc", enable_uds=True, enable_j1939=True)
     assert result.total_frames == 8
     assert result.duration_s > 0
     assert len(messages) >= 1
 
 
 def test_pipeline_asc_uds_decoding() -> None:
-    result, messages = run(FIXTURES / "sample.asc", enable_uds=True)
+    result, messages, _ = run(FIXTURES / "sample.asc", enable_uds=True)
     # DSC req/rsp と RDBI req/rsp が含まれること
     assert any(r["service_name"] == "DiagnosticSessionControl" for r in result.uds_summary)
     assert any(r["service_name"] == "ReadDataByIdentifier" for r in result.uds_summary)
 
 
 def test_pipeline_asc_j1939_summary() -> None:
-    result, _ = run(FIXTURES / "sample.asc", enable_j1939=True)
+    result, _, _ = run(FIXTURES / "sample.asc", enable_j1939=True)
     pgn_strs = [r["pgn_str"] for r in result.j1939_pgn_summary]
     # 0xFECA (J1939 ブロードキャスト) が含まれること
     assert any("FECA" in s for s in pgn_strs)
@@ -62,6 +62,7 @@ def test_pipeline_asc_j1939_summary() -> None:
 
 def test_cli_analyze_asc(tmp_path: Path) -> None:
     from click.testing import CliRunner
+
     from can_diag.cli import main
 
     runner = CliRunner()

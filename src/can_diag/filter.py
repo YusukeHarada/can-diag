@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from can_diag.model import CanFrame
+from can_diag.model import CanFrame, Direction
 
 
 @dataclass(frozen=True)
@@ -14,11 +14,14 @@ class FrameFilter:
     pgns: frozenset[int] | None = None          # None = all (J1939 PGN)
     ts_start: float | None = None
     ts_end: float | None = None
+    direction: Direction | None = None          # None = all
 
     def match(self, frame: CanFrame) -> bool:
         if self.ts_start is not None and frame.timestamp < self.ts_start:
             return False
         if self.ts_end is not None and frame.timestamp > self.ts_end:
+            return False
+        if self.direction is not None and frame.direction != self.direction:
             return False
         if self.can_ids is not None and frame.can_id not in self.can_ids and self.pgns is None:
             return False

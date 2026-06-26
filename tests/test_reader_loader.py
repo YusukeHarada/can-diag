@@ -1,7 +1,8 @@
 """Tests for loader dispatch."""
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 from can_diag.reader.loader import load
 
