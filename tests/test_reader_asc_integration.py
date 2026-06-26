@@ -57,7 +57,7 @@ def test_pipeline_asc_j1939_summary() -> None:
     result, _, _ = run(FIXTURES / "sample.asc", enable_j1939=True)
     pgn_strs = [r["pgn_str"] for r in result.j1939_pgn_summary]
     # 0xFECA (J1939 ブロードキャスト) が含まれること
-    assert any("FECA" in s for s in pgn_strs)
+    assert any("FECA" in s for s in pgn_strs)  # type: ignore[operator]
 
 
 def test_cli_analyze_asc(tmp_path: Path) -> None:

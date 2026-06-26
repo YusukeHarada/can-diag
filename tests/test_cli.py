@@ -109,19 +109,19 @@ def test_analyze_raw_output_no_uds_no_j1939(tmp_path: Path) -> None:
 
 def test_analyze_header_shows_frames_and_duration(tmp_path: Path) -> None:
     """[Gap3] ヘッダーに Frames と Duration が表示されること。"""
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(main, ["analyze", str(FIXTURES / "sample.log")])
     assert result.exit_code == 0
-    assert "Frames:" in result.stderr
-    assert "Duration:" in result.stderr
+    assert "Frames:" in result.output
+    assert "Duration:" in result.output
 
 
 def test_analyze_header_shows_input_filename(tmp_path: Path) -> None:
     """[Gap3] ヘッダーに入力ファイル名が表示されること。"""
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(main, ["analyze", str(FIXTURES / "sample.log")])
     assert result.exit_code == 0
-    assert "sample.log" in result.stderr
+    assert "sample.log" in result.output
 
 
 def test_analyze_filter_direction_unknown_candump(tmp_path: Path) -> None:
@@ -133,11 +133,11 @@ def test_analyze_filter_direction_unknown_candump(tmp_path: Path) -> None:
         f.write(content)
         name = f.name
     try:
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(main, ["analyze", name, "--filter-direction", "RX"])
         assert result.exit_code == 0
         # candump has no direction → all frames are UNKNOWN, filtered to 0
-        assert "Frames: 0" in result.stderr
+        assert "Frames: 0" in result.output
     finally:
         os.unlink(name)
 
