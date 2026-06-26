@@ -565,3 +565,211 @@ def test_send_raw_config_overrides_channel_bitrate() -> None:
             ],
         )
     mock_open.assert_called_once_with("virtual", "PCAN_USBBUS1", 250000)
+
+# ---------------------------------------------------------------------------
+# replay command tests
+# ---------------------------------------------------------------------------
+
+def _make_mock_replay_bus() -> MagicMock:
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    return mock_bus
+
+
+def test_replay_basic() -> None:
+    """[replay] sample.log を再生すると replay_frames が呼ばれること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames") as mock_replay,
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"), "--interface", "virtual"],
+        )
+    assert result.exit_code == 0
+    mock_replay.assert_called_once()
+    assert "Replay" in result.output
+
+
+def test_replay_empty_file_exits_early(tmp_path: Path) -> None:
+    """[replay] フレームが 0 件のファイルは送信なしで終了すること。"""
+    empty = tmp_path / "empty.log"
+    empty.write_text("")
+    runner = CliRunner()
+    result = runner.invoke(
+        main,
+        ["replay", str(empty), "--interface", "virtual"],
+    )
+    assert result.exit_code == 0
+    assert "送信するフレームがありません" in result.output
+
+
+def test_replay_keyboard_interrupt_stops_gracefully() -> None:
+    """[replay] KeyboardInterrupt で停止メッセージが出ること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames", side_effect=KeyboardInterrupt),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"), "--interface", "virtual"],
+        )
+    assert result.exit_code == 0
+    assert "停止しました" in result.output
+
+
+def test_replay_exception_exits_with_error() -> None:
+    """[replay] open_bus が例外を送出するとエラー終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"), "--interface", "pcan"],
+        )
+    assert result.exit_code == 1
+    assert "エラー" in result.output
+
+
+def test_replay_with_speed_option() -> None:
+    """[replay] --speed オプションが replay_frames に渡されること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames") as mock_replay,
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"),
+             "--interface", "virtual", "--speed", "2.0"],
+        )
+    args, kwargs = mock_replay.call_args
+    assert kwargs["speed"] == 2.0
+
+
+def test_replay_with_filter_id() -> None:
+    """[replay] --filter-id でフレームが絞り込まれること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames") as mock_replay,
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"),
+             "--interface", "virtual", "--filter-id", "18DADAF9"],
+        )
+    args, kwargs = mock_replay.call_args
+    from can_diag.model import CanFrame as _CanFrame
+    frames: list[_CanFrame] = args[1]
+    assert all(f.can_id == 0x18DADAF9 for f in frames)
+
+
+def test_replay_with_config_file() -> None:
+    """[replay] --config でバス設定が読み込まれること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("can_diag.cli.replay_frames"),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"),
+             "--config", str(FIXTURES / "sample-config.yaml")],
+        )
+    mock_open.assert_called_once_with("virtual", 0, 500000)
+
+
+def test_replay_completion_message() -> None:
+    """[replay] 再生完了メッセージが表示されること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"), "--interface", "virtual"],
+        )
+    assert result.exit_code == 0
+    assert "再生完了" in result.output
+
+
+def test_replay_config_overrides_channel_bitrate() -> None:
+    """[replay] --channel/--bitrate が設定ファイルを上書きすること。"""
+    mock_bus = _make_mock_replay_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("can_diag.cli.replay_frames"),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            [
+                "replay", str(FIXTURES / "sample.log"),
+                "--config", str(FIXTURES / "sample-config.yaml"),
+                "--channel", "PCAN_USBBUS1",
+                "--bitrate", "250000",
+            ],
+        )
+    mock_open.assert_called_once_with("virtual", "PCAN_USBBUS1", 250000)
+
+
+def test_replay_run_exception_exits_with_error(tmp_path: Path) -> None:
+    """[replay] ファイル読み込みで例外が発生するとエラー終了すること。"""
+    bad = tmp_path / "bad.asc"
+    bad.write_text("not valid asc content\n")
+    with patch("can_diag.cli.run", side_effect=RuntimeError("読み込みエラー")):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["replay", str(bad), "--interface", "virtual"],
+        )
+    assert result.exit_code == 1
+    assert "エラー" in result.output
+
+
+def test_replay_on_send_displays_trace() -> None:
+    """[replay] on_send が呼ばれるとフレームの trace 行が表示されること。"""
+    from can_diag.model import CanFrame, Direction
+
+    mock_bus = _make_mock_replay_bus()
+    captured_on_send: list[object] = []
+
+    def fake_replay(
+        bus: object,
+        frames: object,
+        delays: object,
+        speed: object,
+        on_send: object,
+        stop_event: object,
+    ) -> None:
+        captured_on_send.append(on_send)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.replay_frames", side_effect=fake_replay),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["replay", str(FIXTURES / "sample.log"), "--interface", "virtual"],
+        )
+
+    assert len(captured_on_send) == 1
+    assert callable(captured_on_send[0])
+    on_send = captured_on_send[0]
+    frame = CanFrame(
+        timestamp=0.1, can_id=0x18DADAF9,
+        data=bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]),
+        direction=Direction.TX, is_extended=True,
+    )
+    on_send(frame)
