@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import can
+from pytest import approx as pytest_approx
 
 from can_diag.sender import (
+    _stmin_to_seconds,
     build_isotp_frames,
     build_j1939_can_id,
+    recv_isotp_response,
     recv_response,
     send_isotp,
     send_raw_frame,
@@ -112,6 +115,33 @@ def test_isotp_all_frames_8bytes() -> None:
 
 
 # ---------------------------------------------------------------------------
+# _stmin_to_seconds
+# ---------------------------------------------------------------------------
+
+def test_stmin_zero() -> None:
+    assert _stmin_to_seconds(0x00) == 0.0
+
+
+def test_stmin_ms_range() -> None:
+    # 0x01 = 1ms, 0x7F = 127ms
+    assert _stmin_to_seconds(0x01) == 0.001
+    assert _stmin_to_seconds(0x7F) == 0.127
+
+
+def test_stmin_us_range() -> None:
+    # 0xF1 = 100μs, 0xF9 = 900μs
+    assert _stmin_to_seconds(0xF1) == pytest_approx(0.0001)
+    assert _stmin_to_seconds(0xF9) == pytest_approx(0.0009)
+
+
+def test_stmin_reserved_returns_zero() -> None:
+    # 0x80-0xF0 は予約済み → 0.0 を返す
+    assert _stmin_to_seconds(0x80) == 0.0
+    assert _stmin_to_seconds(0xF0) == 0.0
+    assert _stmin_to_seconds(0xFA) == 0.0
+
+
+# ---------------------------------------------------------------------------
 # send_raw_frame
 # ---------------------------------------------------------------------------
 
@@ -142,15 +172,225 @@ def test_send_isotp_single_frame() -> None:
     assert mock_bus.send.call_count == 1
 
 
-def test_send_isotp_multi_frame() -> None:
+def _make_fc(fs: int = 0, block_size: int = 0, stmin: int = 0) -> can.Message:
+    """Flow Control フレームを生成するヘルパー。"""
+    return can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x30 | fs, block_size, stmin, 0, 0, 0, 0, 0]),
+        is_extended_id=True,
+    )
+
+
+def test_send_isotp_multi_frame_cts() -> None:
+    """FC CTS(fs=0) を受信して FF+2CF 合計 3 フレーム送信できること。"""
     mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_fc(fs=0, block_size=0, stmin=0)
     send_isotp(mock_bus, 0x18DADAF9, bytes(20))
-    # FF + ceil((20-6)/7) = FF + 2 CF = 3 フレーム
+    # FF + 2 CF = 3 send 呼び出し
     assert mock_bus.send.call_count == 3
 
 
+def test_send_isotp_multi_frame_fc_timeout() -> None:
+    """FC 受信タイムアウト時に TimeoutError を送出すること。"""
+    import pytest
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = None
+    with pytest.raises(TimeoutError):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20), fc_timeout=0.1)
+
+
+def test_send_isotp_multi_frame_fc_overflow() -> None:
+    """FC Overflow(fs=2) 受信時に ValueError を送出すること。"""
+    import pytest
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_fc(fs=2)
+    with pytest.raises(ValueError, match="Overflow"):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+
+
+def test_send_isotp_multi_frame_fc_wait_then_cts() -> None:
+    """FC Wait(fs=1) の後に CTS を受信してフレームを送信すること。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.side_effect = [
+        _make_fc(fs=1),        # Wait
+        _make_fc(fs=0),        # CTS
+    ]
+    send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+    assert mock_bus.send.call_count == 3
+
+
+def test_send_isotp_multi_frame_fc_wait_timeout() -> None:
+    """FC Wait 後の再受信でタイムアウトした場合に TimeoutError を送出すること。"""
+    import pytest
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.side_effect = [_make_fc(fs=1), None]
+    with pytest.raises(TimeoutError):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+
+
+def test_send_isotp_multi_frame_invalid_pci() -> None:
+    """FC 以外の PCI を受信した場合に ValueError を送出すること。"""
+    import pytest
+    mock_bus = MagicMock(spec=can.BusABC)
+    bad_fc = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x10, 0x00, 0x00, 0, 0, 0, 0, 0]),  # FF PCI
+        is_extended_id=True,
+    )
+    mock_bus.recv.return_value = bad_fc
+    with pytest.raises(ValueError, match="Flow Control"):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+
+
+def test_send_isotp_block_size_limits_cf() -> None:
+    """BlockSize=1 のとき CF を 1 枚送るごとに FC を待つこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    # 2 CF → FC を 2 回受信
+    mock_bus.recv.side_effect = [
+        _make_fc(fs=0, block_size=1),
+        _make_fc(fs=0, block_size=1),
+    ]
+    send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+    assert mock_bus.recv.call_count == 2
+    assert mock_bus.send.call_count == 3  # FF + CF1 + CF2
+
+
+def test_send_isotp_stmin_respected() -> None:
+    """STmin > 0 のとき time.sleep が呼ばれること。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_fc(fs=0, block_size=0, stmin=0x0A)  # 10ms
+    with patch("can_diag.sender.time.sleep") as mock_sleep:
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+    assert mock_sleep.call_count == 2  # CF 2 枚分
+
+
 # ---------------------------------------------------------------------------
-# recv_response
+# recv_isotp_response
+# ---------------------------------------------------------------------------
+
+def _make_sf(data: bytes, arb_id: int = 0x18DAF9DA) -> can.Message:
+    payload = bytes([len(data)]) + data
+    return can.Message(
+        arbitration_id=arb_id,
+        data=payload.ljust(8, b"\x00"),
+        is_extended_id=True,
+    )
+
+
+def test_recv_isotp_response_single_frame() -> None:
+    """Single Frame 応答を受信して再組立てした Message を返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_sf(b"\x62\xF1\x90\x31\x32\x33")
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is not None
+    assert bytes(result.data) == b"\x62\xF1\x90\x31\x32\x33"
+
+
+def test_recv_isotp_response_timeout_returns_none() -> None:
+    """受信タイムアウト時に None を返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = None
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9, timeout=0.1)
+    assert result is None
+
+
+def test_recv_isotp_response_multi_frame() -> None:
+    """FF+CF を受信して結合した Message を返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    payload = bytes(range(13))  # 13 バイト → FF(6) + CF(7)
+    total = len(payload)
+    ff = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x10 | (total >> 8), total & 0xFF]) + payload[:6],
+        is_extended_id=True,
+    )
+    cf = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x21]) + payload[6:],
+        is_extended_id=True,
+    )
+    mock_bus.recv.side_effect = [ff, cf]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is not None
+    assert bytes(result.data) == payload
+    # FC フレームを送信していること
+    fc_call = mock_bus.send.call_args[0][0]
+    assert fc_call.data[0] == 0x30  # ContinueToSend
+
+
+def test_recv_isotp_response_cf_timeout_returns_none() -> None:
+    """FF 受信後に CF がタイムアウトした場合 None を返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    payload = bytes(13)
+    ff = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x10, 13]) + payload[:6],
+        is_extended_id=True,
+    )
+    mock_bus.recv.side_effect = [ff, None]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is None
+
+
+def test_recv_isotp_response_wrong_sn_returns_none() -> None:
+    """CF のシーケンス番号が不一致の場合 None を返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    payload = bytes(13)
+    ff = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x10, 13]) + payload[:6],
+        is_extended_id=True,
+    )
+    bad_cf = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x22]) + payload[6:],  # SN=2 (expected=1)
+        is_extended_id=True,
+    )
+    mock_bus.recv.side_effect = [ff, bad_cf]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is None
+
+
+def test_recv_isotp_response_other_frame_type() -> None:
+    """SF/FF 以外 (例: FC) のフレームはそのまま返すこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    fc_msg = can.Message(
+        arbitration_id=0x18DADAF9,
+        data=bytes([0x30, 0x00, 0x00, 0, 0, 0, 0, 0]),
+        is_extended_id=True,
+    )
+    mock_bus.recv.return_value = fc_msg
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is fc_msg
+
+
+def test_recv_isotp_response_cf_skips_non_cf() -> None:
+    """FF 受信後に non-CF フレームが混入しても無視して CF を収集すること。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    payload = bytes(13)
+    ff = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x10, 13]) + payload[:6],
+        is_extended_id=True,
+    )
+    noise = can.Message(
+        arbitration_id=0x100,
+        data=bytes([0x00, 0x00, 0, 0, 0, 0, 0, 0]),  # SF PCI → not CF (0x0X)
+        is_extended_id=False,
+    )
+    cf = can.Message(
+        arbitration_id=0x18DAF9DA,
+        data=bytes([0x21]) + payload[6:],
+        is_extended_id=True,
+    )
+    mock_bus.recv.side_effect = [ff, noise, cf]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is not None
+    assert bytes(result.data) == payload
+
+
+# ---------------------------------------------------------------------------
+# recv_response (後方互換・非推奨)
 # ---------------------------------------------------------------------------
 
 def test_recv_response_returns_message() -> None:
@@ -167,3 +407,5 @@ def test_recv_response_timeout_returns_none() -> None:
     mock_bus.recv.return_value = None
     result = recv_response(mock_bus, timeout=0.5)
     assert result is None
+
+

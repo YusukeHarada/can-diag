@@ -21,7 +21,7 @@ from can_diag.replay import compute_delays, replay_frames
 from can_diag.report import csv_writer
 from can_diag.report import html as html_report
 from can_diag.send_list import run_send_list
-from can_diag.sender import build_j1939_can_id, recv_response, send_isotp, send_raw_frame
+from can_diag.sender import build_j1939_can_id, recv_isotp_response, send_isotp, send_raw_frame
 from can_diag.stats import AnalysisResult
 from can_diag.trace import TraceRow, build_trace_rows
 
@@ -382,7 +382,7 @@ def send_uds(
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
             send_isotp(bus, can_id, data)
             click.echo(f"送信: {can_id:08X}  {hex_str}")
-            msg = recv_response(bus, timeout=timeout_s)
+            msg = recv_isotp_response(bus, fc_can_id=can_id, timeout=timeout_s)
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)

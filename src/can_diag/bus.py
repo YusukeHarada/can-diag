@@ -4,10 +4,28 @@ from __future__ import annotations
 
 import can
 
+# これらの interface は channel に整数を期待する
+_INT_CHANNEL_INTERFACES = {"kvaser", "virtual", "usb2can", "seeedstudio", "canalystii", "neovi"}
+
+
+def _normalize_channel(interface: str, channel: str | int) -> str | int:
+    """interface に合わせて channel を適切な型に変換する。
+
+    - kvaser / virtual 等: 整数を期待するため int に変換を試みる
+    - pcan / socketcan 等: 文字列のまま渡す
+    """
+    if interface.lower() in _INT_CHANNEL_INTERFACES:
+        try:
+            return int(channel)
+        except (ValueError, TypeError):
+            return channel
+    return str(channel) if not isinstance(channel, str) else channel
+
 
 def open_bus(interface: str, channel: str | int, bitrate: int) -> can.BusABC:
     """Open a CAN bus connection.
 
     Use interface="virtual" for hardware-free development and testing.
     """
-    return can.Bus(interface=interface, channel=str(channel), bitrate=bitrate)
+    normalized = _normalize_channel(interface, channel)
+    return can.Bus(interface=interface, channel=normalized, bitrate=bitrate)
