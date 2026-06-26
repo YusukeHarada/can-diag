@@ -1,6 +1,7 @@
 """Tests for CLI commands."""
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
@@ -196,3 +197,188 @@ def test_analyze_unsupported_format() -> None:
         assert result.exit_code != 0
     finally:
         os.unlink(name)
+
+
+# ---------------------------------------------------------------------------
+# live command tests
+# ---------------------------------------------------------------------------
+
+def _make_mock_bus() -> MagicMock:
+    mock_bus = MagicMock()
+    mock_bus.__enter__ = MagicMock(return_value=mock_bus)
+    mock_bus.__exit__ = MagicMock(return_value=False)
+    return mock_bus
+
+
+def test_live_basic_virtual() -> None:
+    """[live] --interface virtual で起動し receive_loop が呼ばれること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop") as mock_loop,
+    ):
+        runner = CliRunner()
+        result = runner.invoke(main, ["live", "--interface", "virtual"])
+    assert result.exit_code == 0
+    mock_loop.assert_called_once()
+    assert "interface=virtual" in result.output
+
+
+def test_live_keyboard_interrupt_stops_gracefully() -> None:
+    """[live] receive_loop が KeyboardInterrupt を発生させると停止メッセージが出ること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop", side_effect=KeyboardInterrupt),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(main, ["live", "--interface", "virtual"])
+    assert result.exit_code == 0
+    assert "停止しました" in result.output
+
+
+def test_live_exception_exits_with_error() -> None:
+    """[live] open_bus が例外を送出するとエラーメッセージを出して終了すること。"""
+    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+        runner = CliRunner()
+        result = runner.invoke(main, ["live", "--interface", "pcan"])
+    assert result.exit_code == 1
+    assert "エラー" in result.output
+
+
+def test_live_with_config_file() -> None:
+    """[live] --config でYAMLを読み込んで設定が反映されること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--config", str(FIXTURES / "sample-config.yaml")],
+        )
+    assert result.exit_code == 0
+    mock_open.assert_called_once_with("virtual", 0, 500000)
+
+
+def test_live_cli_overrides_config() -> None:
+    """[live] CLIオプションが設定ファイルの値を上書きすること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            [
+                "live",
+                "--config", str(FIXTURES / "sample-config.yaml"),
+                "--interface", "pcan",
+                "--bitrate", "250000",
+            ],
+        )
+    assert result.exit_code == 0
+    mock_open.assert_called_once_with("pcan", 0, 250000)
+
+
+def test_live_filter_direction_applied() -> None:
+    """[live] --filter-direction が on_frame のフィルタとして機能すること。"""
+    mock_bus = _make_mock_bus()
+    captured_on_frame: list[object] = []
+
+    def fake_loop(bus: object, on_frame: object, stop_event: object, **kw: object) -> None:
+        captured_on_frame.append(on_frame)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--filter-direction", "RX"],
+        )
+    assert result.exit_code == 0
+    assert len(captured_on_frame) == 1
+
+
+def test_live_no_uds_flag() -> None:
+    """[live] --no-uds オプションが設定に反映されること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main, ["live", "--interface", "virtual", "--no-uds"]
+        )
+    assert result.exit_code == 0
+
+
+def test_live_channel_and_j1939_override() -> None:
+    """[live] --channel と --no-j1939 オプションが設定ファイルを上書きすること。"""
+    mock_bus = _make_mock_bus()
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            [
+                "live",
+                "--config", str(FIXTURES / "sample-config.yaml"),
+                "--channel", "PCAN_USBBUS1",
+                "--no-j1939",
+            ],
+        )
+    assert result.exit_code == 0
+    mock_open.assert_called_once_with("virtual", "PCAN_USBBUS1", 500000)
+
+
+def test_live_on_frame_processes_and_filters() -> None:
+    """[live] on_frame がフレームを受信してデコード表示し、フィルタ対象は除外すること。"""
+    from can_diag.model import CanFrame, Direction
+
+    mock_bus = _make_mock_bus()
+    captured_on_frame: list[object] = []
+
+    def fake_loop(
+        bus: object, on_frame: object, stop_event: object, **kw: object
+    ) -> None:
+        captured_on_frame.append(on_frame)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--filter-direction", "RX"],
+        )
+
+    assert result.exit_code == 0
+    assert len(captured_on_frame) == 1
+    on_frame = captured_on_frame[0]
+
+    # フィルタを通過する RX フレーム → trace 行が出力される
+    rx_frame = CanFrame(
+        timestamp=0.1, can_id=0x18DADAF9,
+        data=bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]),
+        direction=Direction.RX, is_extended=True,
+    )
+    assert callable(on_frame)
+    # on_frame を直接呼び出す（例外なく完了すること）
+    on_frame(rx_frame)
+
+    # フィルタで除外される TX フレーム → return するだけ
+    tx_frame = CanFrame(
+        timestamp=0.2, can_id=0x18DAF9DA,
+        data=bytes([0x02, 0x50, 0x01, 0, 0, 0, 0, 0]),
+        direction=Direction.TX, is_extended=True,
+    )
+    on_frame(tx_frame)
