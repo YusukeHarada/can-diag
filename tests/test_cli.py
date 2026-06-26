@@ -383,6 +383,123 @@ def test_live_on_frame_processes_and_filters() -> None:
     )
     on_frame(tx_frame)
 
+
+def test_live_log_file_creates_file(tmp_path: Path) -> None:
+    """[live] --log-file を指定するとファイルが作成されること。"""
+    log_path = tmp_path / "trace.log"
+    mock_bus = _make_mock_bus()
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--log-file", str(log_path)],
+        )
+
+    assert result.exit_code == 0
+    assert log_path.exists()
+    assert "ログ保存先" in result.output
+
+
+def test_live_log_file_writes_frame(tmp_path: Path) -> None:
+    """[live] on_frame が呼ばれるとログファイルにフレームが書かれること。"""
+    from can_diag.model import CanFrame, Direction
+
+    log_path = tmp_path / "trace.log"
+    mock_bus = _make_mock_bus()
+
+    frame = CanFrame(
+        timestamp=1.5, can_id=0x18DADAF9,
+        data=b"\x02\x10\x01", direction=Direction.RX, is_extended=True,
+    )
+
+    def fake_loop(bus: object, on_frame: object, stop_event: object, **kw: object) -> None:
+        assert callable(on_frame)
+        on_frame(frame)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--log-file", str(log_path)],
+        )
+
+    content = log_path.read_text()
+    assert "18DADAF9X" in content
+
+
+def test_live_log_file_asc(tmp_path: Path) -> None:
+    """[live] .asc 拡張子のログファイルが ASC 形式で書き込まれること。"""
+    log_path = tmp_path / "trace.asc"
+    mock_bus = _make_mock_bus()
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop"),
+    ):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--log-file", str(log_path)],
+        )
+
+    assert result.exit_code == 0
+    assert "base hex" in log_path.read_text()
+
+
+def test_live_log_file_jsonl(tmp_path: Path) -> None:
+    """[live] .jsonl 拡張子のログファイルが JSON Lines 形式で書き込まれること。"""
+    import json as _json
+
+    from can_diag.model import CanFrame, Direction
+
+    log_path = tmp_path / "trace.jsonl"
+    mock_bus = _make_mock_bus()
+
+    frame = CanFrame(
+        timestamp=0.5, can_id=0x18FECA00,
+        data=b"\xFE\xCA", direction=Direction.RX, is_extended=True,
+    )
+
+    def fake_loop(bus: object, on_frame: object, stop_event: object, **kw: object) -> None:
+        assert callable(on_frame)
+        on_frame(frame)
+
+    with (
+        patch("can_diag.cli.open_bus", return_value=mock_bus),
+        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+    ):
+        runner = CliRunner()
+        runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--log-file", str(log_path)],
+        )
+
+    record = _json.loads(log_path.read_text().strip())
+    assert record["can_id"] == "18FECA00"
+
+
+def test_live_log_file_unsupported_extension(tmp_path: Path) -> None:
+    """[live] 非対応の拡張子を指定するとエラーで終了すること。"""
+    log_path = tmp_path / "trace.blf"
+    mock_bus = _make_mock_bus()
+
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["live", "--interface", "virtual", "--log-file", str(log_path)],
+        )
+
+    assert result.exit_code != 0
+    assert "エラー" in result.output
+
 # ---------------------------------------------------------------------------
 # send command tests
 # ---------------------------------------------------------------------------
