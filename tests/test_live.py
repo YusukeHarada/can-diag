@@ -24,7 +24,7 @@ def _make_msg(
         arbitration_id=arbitration_id,
         data=data,
         is_extended_id=is_extended_id,
-        is_rx=is_rx,
+        is_rx=is_rx,  # type: ignore[arg-type]
         is_error_frame=is_error_frame,
         timestamp=timestamp,
     )

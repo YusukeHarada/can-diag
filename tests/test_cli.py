@@ -110,19 +110,19 @@ def test_analyze_raw_output_no_uds_no_j1939(tmp_path: Path) -> None:
 
 def test_analyze_header_shows_frames_and_duration(tmp_path: Path) -> None:
     """[Gap3] ヘッダーに Frames と Duration が表示されること。"""
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(main, ["analyze", str(FIXTURES / "sample.log")])
     assert result.exit_code == 0
-    assert "Frames:" in result.stderr
-    assert "Duration:" in result.stderr
+    assert "Frames:" in result.output
+    assert "Duration:" in result.output
 
 
 def test_analyze_header_shows_input_filename(tmp_path: Path) -> None:
     """[Gap3] ヘッダーに入力ファイル名が表示されること。"""
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(main, ["analyze", str(FIXTURES / "sample.log")])
     assert result.exit_code == 0
-    assert "sample.log" in result.stderr
+    assert "sample.log" in result.output
 
 
 def test_analyze_filter_direction_unknown_candump(tmp_path: Path) -> None:
@@ -134,11 +134,11 @@ def test_analyze_filter_direction_unknown_candump(tmp_path: Path) -> None:
         f.write(content)
         name = f.name
     try:
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(main, ["analyze", name, "--filter-direction", "RX"])
         assert result.exit_code == 0
         # candump has no direction → all frames are UNKNOWN, filtered to 0
-        assert "Frames: 0" in result.stderr
+        assert "Frames: 0" in result.output
     finally:
         os.unlink(name)
 
@@ -217,11 +217,11 @@ def test_live_basic_virtual() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus),
         patch("can_diag.cli.receive_loop") as mock_loop,
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "virtual"])
     assert result.exit_code == 0
     mock_loop.assert_called_once()
-    assert "interface=virtual" in result.stderr
+    assert "interface=virtual" in result.output
 
 
 def test_live_keyboard_interrupt_stops_gracefully() -> None:
@@ -231,19 +231,19 @@ def test_live_keyboard_interrupt_stops_gracefully() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus),
         patch("can_diag.cli.receive_loop", side_effect=KeyboardInterrupt),
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "virtual"])
     assert result.exit_code == 0
-    assert "停止しました" in result.stderr
+    assert "停止しました" in result.output
 
 
 def test_live_exception_exits_with_error() -> None:
     """[live] open_bus が例外を送出するとエラーメッセージを出して終了すること。"""
     with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "pcan"])
     assert result.exit_code == 1
-    assert "エラー" in result.stderr
+    assert "エラー" in result.output
 
 
 def test_live_with_config_file() -> None:
@@ -253,7 +253,7 @@ def test_live_with_config_file() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
         patch("can_diag.cli.receive_loop"),
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(
             main,
             ["live", "--config", str(FIXTURES / "sample-config.yaml")],
@@ -269,7 +269,7 @@ def test_live_cli_overrides_config() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
         patch("can_diag.cli.receive_loop"),
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(
             main,
             [
@@ -311,7 +311,7 @@ def test_live_no_uds_flag() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus),
         patch("can_diag.cli.receive_loop"),
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(
             main, ["live", "--interface", "virtual", "--no-uds"]
         )
@@ -325,7 +325,7 @@ def test_live_channel_and_j1939_override() -> None:
         patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
         patch("can_diag.cli.receive_loop"),
     ):
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(
             main,
             [
@@ -373,7 +373,7 @@ def test_live_on_frame_processes_and_filters() -> None:
     )
     assert callable(on_frame)
     # on_frame を直接呼び出す（例外なく完了すること）
-    on_frame(rx_frame)  # type: ignore[operator]
+    on_frame(rx_frame)
 
     # フィルタで除外される TX フレーム → return するだけ
     tx_frame = CanFrame(
@@ -381,4 +381,4 @@ def test_live_on_frame_processes_and_filters() -> None:
         data=bytes([0x02, 0x50, 0x01, 0, 0, 0, 0, 0]),
         direction=Direction.TX, is_extended=True,
     )
-    on_frame(tx_frame)  # type: ignore[operator]
+    on_frame(tx_frame)

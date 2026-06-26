@@ -55,7 +55,7 @@ def test_run_uds_neg_response() -> None:
         name = f.name
     try:
         result, _, _ = run(Path(name), enable_uds=True)
-        nrc_rows = [r for r in result.uds_summary if r.get("neg_count", 0) > 0]  # type: ignore[call-overload]
+        nrc_rows = [r for r in result.uds_summary if r.get("neg_count", 0) > 0]  # type: ignore[operator]
         assert len(nrc_rows) >= 1
     finally:
         os.unlink(name)
