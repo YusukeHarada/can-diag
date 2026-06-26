@@ -24,6 +24,7 @@ _COLOR_TX = QColor("#1a1a3a")
 _COLOR_ERR = QColor("#3a1a1a")
 
 _HEADERS = ["タイムスタンプ", "方向", "CAN-ID", "デコード"]
+_MAX_ROWS = 5000  # 高負荷時のメモリ増大を防ぐ上限
 
 
 class TraceTab(QWidget):
@@ -91,6 +92,10 @@ class TraceTab(QWidget):
     def add_frame(self, frame: CanFrame) -> None:
         if self._filter_id and f"{frame.can_id:08X}" != self._filter_id.upper():
             return
+
+        # 上限超過時は先頭行を削除してメモリを一定に保つ
+        while self._table.rowCount() >= _MAX_ROWS:
+            self._table.removeRow(0)
 
         rows = build_trace_rows([frame], enable_uds=self._uds, enable_j1939=self._j1939)
         for row in rows:

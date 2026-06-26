@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from can_diag.sender import build_j1939_can_id, recv_response, send_isotp, send_raw_frame
+from can_diag.sender import build_j1939_can_id, recv_isotp_response, send_isotp, send_raw_frame
 
 
 class SendTab(QWidget):
@@ -148,7 +148,7 @@ class SendTab(QWidget):
         send_isotp(self._bus, can_id, data)  # type: ignore[arg-type]
         self._log(f">> UDS 送信: {can_id:08X}  {data.hex(' ').upper()}")
         timeout = float(self._uds_timeout.value())
-        resp = recv_response(self._bus, timeout=timeout)  # type: ignore[arg-type]
+        resp = recv_isotp_response(self._bus, fc_can_id=can_id, timeout=timeout)  # type: ignore[arg-type]
         if resp is not None:
             self._log(f"<< 応答: {resp.arbitration_id:08X}  {bytes(resp.data).hex(' ').upper()}")
         else:
