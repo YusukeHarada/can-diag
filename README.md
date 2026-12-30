@@ -1,6 +1,6 @@
 # vehicle-diag
 
-車載ネットワークの解析・診断ツール。CAN ログの解析と送受信、Ethernet (DoIP) での ECU 診断を、CLI と GUI で行えます。
+車載ネットワークの解析・診断ツール。CAN ログの解析と送受信、CAN / Ethernet (DoIP) での ECU 診断を、CLI と GUI で行えます。
 
 > 旧名称は `can-diag` です。コマンド名・パッケージ名（`vehicle_diag`）とも変更しました。設定ファイルの形式は変わらないため、既存の YAML は `--config` でそのまま使えます。
 
@@ -8,8 +8,9 @@
 
 | | CAN | Ethernet (DoIP) |
 |---|---|---|
-| UDS リクエストの送信 | `send uds`（バイト列を指定） | `diag`（サービス別のコマンド） |
-| 応答保留（NRC 0x78）の待機 | 未対応 | 対応 |
+| ECU 診断（サービス別のコマンド） | `diag --id` | `diag --ip` |
+| UDS バイト列の直接送信 | `send uds` | 未対応 |
+| ECU シミュレータ | `simulate --id` | `simulate` |
 | 受信・ログ解析・リプレイ | 対応 | 未対応 |
 | J1939 | 対応 | — |
 | GUI | 対応（送信タブを除く） | 未対応 |
@@ -32,7 +33,7 @@
   - [send uds — UDS 送信](#vehicle-diag-send-uds--uds-送信)
   - [send j1939 — J1939 フレーム送信](#vehicle-diag-send-j1939--j1939-フレーム送信)
   - [send list — 対話型送信](#vehicle-diag-send-list--対話型メッセージ送信)
-  - [diag — Ethernet (DoIP) での ECU 診断](#vehicle-diag-diag--ethernet-doip-での-ecu-診断)
+  - [diag — ECU 診断](#vehicle-diag-diag--ecu-診断)
   - [simulate — ECU シミュレータ](#vehicle-diag-simulate--ecu-シミュレータ)
 - [設定ファイル](#設定ファイルyaml)
 - [ハードウェア接続](#ハードウェア接続)
@@ -52,8 +53,8 @@
 | **J1939 デコード** | 29-bit 拡張フレームから PGN / SA / DA を自動解析 |
 | **統計・HTML レポート** | バスロード・フレーム周期・エラー数を集計し HTML ファイルに出力 |
 | **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示。ログ自動保存対応 |
-| **ECU 診断 (DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス |
-| **ECU シミュレータ** | 実 ECU なしで DoIP 診断を試せる |
+| **ECU 診断 (CAN / DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス |
+| **ECU シミュレータ** | 実 ECU なしで診断を試せる |
 | **フレーム送信** | 生フレーム / UDS(ISO-TP) / J1939 の送信 |
 | **ログリプレイ** | ログファイルを時刻順に再生して送信 |
 | **対話型送信** | メッセージ一覧から選択・周期送信 |
@@ -75,6 +76,7 @@ pip install .              # CLI のみ（CAN・DoIP の全コマンド）
 pip install ".[gui]"       # GUI も使う場合
 pip install ".[pcan]"      # PEAK PCAN-USB を使う場合
 pip install ".[kvaser]"    # Kvaser を使う場合
+pip install ".[multicast]" # ハードウェアなしで CAN 診断を試す場合
 pip install ".[gui,pcan]"  # 組み合わせ
 ```
 
@@ -349,8 +351,8 @@ vehicle-diag send uds [OPTIONS] DATA_HEX...
 | `--interface TEXT` | — | CAN インターフェース |
 | `--channel TEXT` | — | チャンネル |
 | `--bitrate INTEGER` | — | ビットレート [bps] |
-| `--id TEXT` | — | 送信先 CAN ID（hex）**必須** |
-| `--response-id TEXT` | 自動 | 応答の CAN ID（hex）。`--id` が `18DA` / `18DB` 形式なら自動で決まる。それ以外の ID では指定を推奨 |
+| `--id TEXT` | — | 送信先 CAN ID（hex）**必須**。`7FF` 以下なら 11-bit で送信 |
+| `--response-id TEXT` | 自動 | 応答の CAN ID（hex）。`--id` が `18DA` / `18DB` 形式か `7E0`〜`7E7` / `7DF` なら自動で決まる。それ以外の ID では指定を推奨 |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
 
 **使用例:**
@@ -365,6 +367,8 @@ vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 10 03
 # タイムアウトを 5 秒に延長
 vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 --timeout 5.0 22 F1 90
 ```
+
+ECU が NRC 0x78（応答保留）を返した場合は、それも表示したうえで最終応答を待ちます。
 
 **UDS サービス ID 早見表:**
 
@@ -477,24 +481,40 @@ No.  名前               CAN-ID      データ         周期
 
 ---
 
-### `vehicle-diag diag` — Ethernet (DoIP) での ECU 診断
+### `vehicle-diag diag` — ECU 診断
 
-DoIP (ISO 13400-2) で ECU に接続し、UDS サービスを実行します。接続とサービスの実行はコマンドごとに行います。
+CAN (ISO-TP) または Ethernet (DoIP) で ECU に接続し、UDS サービスを実行します。サブコマンドは共通で、接続先は `--id`（CAN）か `--ip`（DoIP）のどちらかで選びます。
 
 ```
 vehicle-diag diag --ip <IP> [OPTIONS] <サブコマンド> [引数]
+vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 ```
 
 | オプション | デフォルト | 説明 |
 |-----------|-----------|------|
-| `--ip TEXT` | — | ECU の IP アドレス **必須** |
-| `--port INTEGER` | `13400` | DoIP ポート |
-| `--source-address HEX` | `0E00` | テスターの論理アドレス |
-| `--target-address HEX` | `1000` | ECU の論理アドレス |
+| `--ip TEXT` | — | [DoIP] ECU の IP アドレス |
+| `--port INTEGER` | `13400` | [DoIP] ポート |
+| `--source-address HEX` | `0E00` | [DoIP] テスターの論理アドレス |
+| `--target-address HEX` | `1000` | [DoIP] ECU の論理アドレス |
+| `--id HEX` | — | [CAN] リクエストの CAN ID。`7FF` 以下なら 11-bit で送信 |
+| `--response-id HEX` | 自動 | [CAN] 応答の CAN ID。下表の形式以外では必須 |
+| `--interface` / `--channel` / `--bitrate` | `virtual` / `0` / `500000` | [CAN] 接続する CAN バス |
+| `--config PATH` | — | [CAN] 設定ファイル（YAML）。接続先の指定に使う |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
 | `--log-file PATH` | — | 送受信ログの追記先（JSON Lines） |
 
 これらは `diag` の直後、サブコマンドより前に指定します。
+
+`--response-id` を省略した場合、応答の CAN ID は次のように決まります。
+
+| `--id` | 応答の CAN ID | 種類 |
+|--------|--------------|------|
+| `18DA<宛先><送信元>` | `18DA<送信元><宛先>` | 29-bit 物理アドレス |
+| `18DB<宛先><送信元>` | `18DA<送信元>` で始まる ID | 29-bit 機能アドレス |
+| `7E0`〜`7E7` | `7E8`〜`7EF`（+8） | 11-bit 物理アドレス |
+| `7DF` | `7E8`〜`7EF` | 11-bit 機能アドレス |
+
+機能アドレスでは複数の ECU が応答することがありますが、表示するのは最初の応答だけです。
 
 | サブコマンド | SID | 使用例 |
 |------------|-----|-------|
@@ -508,6 +528,16 @@ vehicle-diag diag --ip <IP> [OPTIONS] <サブコマンド> [引数]
 | `tester-present` | 0x3E TesterPresent | `tester-present --suppress` |
 
 ```bash
+# PEAK PCAN-USB で接続した ECU の VIN を読む
+vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --id 18DADAF9 rdbi F190
+
+# 接続先を設定ファイルから読む
+vehicle-diag diag --config vehicle-diag.yaml --id 7E0 session 03
+```
+
+**出力例:**
+
+```
 $ vehicle-diag diag --ip 127.0.0.1 read-dtc
 [OK]  ReadDTCInformation subFn=0x02  件数=2
       DTC=0x012345  status=0x08
@@ -538,7 +568,7 @@ ECU が NRC 0x78（応答保留）を返した場合は、最終応答が届く�
 
 ### `vehicle-diag simulate` — ECU シミュレータ
 
-実 ECU なしで `diag` を試すための DoIP サーバです。`diag` の 8 サービスに応答します。
+実 ECU なしで `diag` を試すための疑似 ECU です。`diag` の 8 サービスに応答します。既定では DoIP、`--id` を指定すると CAN で動作します。
 
 ```bash
 vehicle-diag simulate               # 127.0.0.1:13400
@@ -546,9 +576,19 @@ vehicle-diag simulate --port 13401
 vehicle-diag simulate --pending 2   # 応答の前に NRC 0x78 を 2 回返す
 ```
 
+CAN で試す場合は、`udp_multicast` インターフェースを使うとハードウェアが不要です（`pip install ".[multicast]"` が必要）。`virtual` は 1 つのプロセスの中でしか通信できないため、別々のターミナルでは使えません。
+
+```bash
+# ターミナル 1
+vehicle-diag simulate --interface udp_multicast --channel 239.74.163.2 --id 7E0
+
+# ターミナル 2
+vehicle-diag diag --interface udp_multicast --channel 239.74.163.2 --id 7E0 rdbi F190
+```
+
 | 種類 | 内容 |
 |------|------|
-| 論理アドレス | `1000` |
+| 論理アドレス（DoIP） | `1000` |
 | DID | `F190` VIN（書き込み可）、`F18C` シリアル番号、`F186` 現在のセッション |
 | セッション | `01` / `02` / `03` |
 | ルーチン | `0201` / `FF00` |
@@ -558,7 +598,7 @@ vehicle-diag simulate --pending 2   # 応答の前に NRC 0x78 を 2 回返す
 
 ## 設定ファイル（YAML）
 
-`vehicle-diag live` / `replay` / `send` の各コマンドは、YAML 設定ファイルに対応しています（`diag` と GUI は未対応）。
+`vehicle-diag live` / `replay` / `send` / `diag` / `simulate` の各コマンドは、YAML 設定ファイルに対応しています（GUI は未対応）。
 
 ```bash
 # サンプルをコピーして使う
@@ -659,4 +699,4 @@ CI でも同じ 3 つを Python 3.11 / 3.12 で実行します。設計とコー
 
 ## ライセンス
 
-MIT
+[MIT](LICENSE)
