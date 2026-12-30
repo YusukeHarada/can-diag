@@ -8,6 +8,7 @@
 pip install -e ".[dev]"
 ruff check src tests && mypy && pytest   # CI と同じ。カバレッジ 100% 必須（gui/ は対象外）
 pip install -e ".[dev,gui]" && pytest tests/test_gui.py --no-cov   # GUI を変更したとき
+python docs/capture_gui.py   # 画面を変更したとき、README の画像を撮り直す
 ```
 
 実機なしの動作確認:

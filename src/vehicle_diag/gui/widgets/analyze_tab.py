@@ -102,7 +102,7 @@ class AnalyzeTab(QWidget):
         self._trace_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._trace_table.verticalHeader().setVisible(False)
         tl.addWidget(self._trace_table)
-        layout.addWidget(trace_group)
+        layout.addWidget(trace_group, stretch=1)
 
     def _browse(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -151,16 +151,10 @@ class AnalyzeTab(QWidget):
         for row in rows:
             ridx = self._trace_table.rowCount()
             self._trace_table.insertRow(ridx)
-            decode_text = ""
-            if row.j1939 is not None:
-                decode_text = str(row.j1939)
-            if row.uds is not None:
-                uds_str = row.uds.summary()
-                decode_text = f"{decode_text}  {uds_str}".strip() if decode_text else uds_str
             self._trace_table.setItem(ridx, 0, QTableWidgetItem(f"{row.timestamp:.6f}"))
             self._trace_table.setItem(ridx, 1, QTableWidgetItem(str(row.direction)))
             self._trace_table.setItem(ridx, 2, QTableWidgetItem(f"{row.can_id:08X}"))
-            self._trace_table.setItem(ridx, 3, QTableWidgetItem(decode_text))
+            self._trace_table.setItem(ridx, 3, QTableWidgetItem(row.describe()))
 
         self._analyze_btn.setEnabled(True)
         self._analyze_btn.setText("解析開始")

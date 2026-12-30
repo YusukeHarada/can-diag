@@ -38,6 +38,10 @@ class TraceRow:
     j1939: J1939Decoded | None = None
     uds: UdsDecoded | None = None        # set for SF or CF that completes sequence
 
+    def describe(self) -> str:
+        """解読した内容を 1 行で返す。GUI の一覧に表示する。"""
+        return "  |  ".join(d.summary() for d in (self.uds, self.j1939) if d is not None)
+
 
 @dataclass
 class _Session:
