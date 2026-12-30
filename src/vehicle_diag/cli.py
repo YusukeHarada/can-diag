@@ -14,6 +14,7 @@ from vehicle_diag.addressing import is_extended_id, response_filter
 from vehicle_diag.bus import open_bus
 from vehicle_diag.cli_common import BusOptions, bus_options, resolve_bus_config
 from vehicle_diag.cli_diag import EXIT_ERROR, EXIT_NEGATIVE_RESPONSE, diag, simulate
+from vehicle_diag.devices import NoDeviceError, find_devices
 from vehicle_diag.filter import FrameFilter
 from vehicle_diag.hints import explain
 from vehicle_diag.live import can_msg_to_frame, receive_loop
@@ -39,6 +40,28 @@ def main() -> None:
 
 main.add_command(diag)
 main.add_command(simulate)
+
+
+# ---------------------------------------------------------------------------
+# devices command
+# ---------------------------------------------------------------------------
+
+@main.command()
+def devices() -> None:
+    """つながっている CAN 機器と、--interface / --channel に指定する値を表示する。"""
+    try:
+        found, warnings = find_devices()
+    except NoDeviceError as exc:
+        click.echo(str(exc), err=True)
+        sys.exit(EXIT_ERROR)
+    for warning in warnings:
+        _print_warning(warning)
+    click.echo(f"{'interface':<10} {'channel':<14} {'serial':<10} name")
+    for d in found:
+        serial = "-" if d.serial is None else str(d.serial)
+        click.echo(f"{d.interface:<10} {d.channel:<14} {serial:<10} {d.name}".rstrip())
+    click.echo("\n受信を試す例（通信速度は車両に合わせる）:")
+    click.echo(f"  vehicle-diag live {found[0].options()} --bitrate 500000")
 
 
 # ---------------------------------------------------------------------------

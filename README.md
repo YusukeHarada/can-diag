@@ -26,6 +26,7 @@ CAN のハードウェアや実 ECU がなくても、付属のサンプルと�
 - [困ったときは](#困ったときは)
 - [GUI](#gui--vehicle-diag-gui)
 - [コマンドリファレンス](#コマンドリファレンス)
+  - [devices — CAN 機器の一覧](#vehicle-diag-devices--can-機器の一覧)
   - [analyze — オフラインログ解析](#vehicle-diag-analyze--オフラインログ解析)
   - [live — リアルタイム受信](#vehicle-diag-live--リアルタイム受信)
   - [replay — ログリプレイ](#vehicle-diag-replay--ログリプレイ)
@@ -136,7 +137,19 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
 
 ### CAN
 
-1. ドライバを入れ、`--interface` と `--channel` を確認する
+1. ドライバを入れて機器をつなぎ、`--interface` と `--channel` を確認する（CAN には何も送りません）
+
+   ```
+   $ vehicle-diag devices
+   interface  channel        serial     name
+   vector     0              12345      VN1610 Channel 1
+   vector     1              12345      VN1610 Channel 2
+
+   受信を試す例（通信速度は車両に合わせる）:
+     vehicle-diag live --interface vector --serial 12345 --channel 0 --bitrate 500000
+   ```
+
+   どのチャンネルに配線されているか分からない場合は、手順 2 を順に試し、フレームが流れる方を使います。
 
    | ハードウェア | `--interface` | `--channel` の例 | 必要なもの |
    |------------|--------------|-----------------|-----------|
@@ -161,7 +174,7 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
 
 次のどちらかの方法で機器を選びます。`--channel` は `0` が CAN 1、`1` が CAN 2 です。
 
-- **シリアル番号で選ぶ**: `--serial` に、Vector Hardware Config に表示される番号を指定する（割り当ての設定は不要）
+- **シリアル番号で選ぶ**: `--serial` に、`vehicle-diag devices` か Vector Hardware Config に表示される番号を指定する（割り当ての設定は不要）
 
   ```bash
   vehicle-diag live --interface vector --serial 12345 --channel 0 --bitrate 500000
@@ -297,9 +310,10 @@ vehicle-diag gui
 
 ![Trace タブ。番号は下の手順に対応](docs/images/gui-trace.png)
 
-1. ツールバーで `interface` / `channel` / `bitrate` を設定する（値は[機器ごとの表](#can)を参照）
-2. **開始** をクリックする。接続すると、フレームが届いた順に表示される
-3. 終わるときは **停止** をクリックする
+1. **機器を選ぶ** をクリックし、一覧から機器を選ぶ。`interface` と `channel`（Vector ではシリアル番号も）が入力される（自分で入力する場合の値は[機器ごとの表](#can)を参照）
+2. `bitrate` を車両の通信速度に合わせる
+3. **開始** をクリックする。接続すると、フレームが届いた順に表示される
+4. 終わるときは **停止** をクリックする
 
 送信したフレームは青、受信したフレームは緑で表示します。複数のフレームに分かれた UDS のメッセージは、最後のフレームの行に全体の内容を表示します。
 
@@ -324,6 +338,14 @@ vehicle-diag gui
 ---
 
 ## コマンドリファレンス
+
+### `vehicle-diag devices` — CAN 機器の一覧
+
+つながっている CAN 機器を探し、`--interface` / `--channel` / `--serial` に指定する値を表示します。CAN には接続しません。オプションはありません。
+
+調べるのは Vector、PEAK（`pcan`）、Kvaser、SocketCAN（Linux）です。ドライバがない機器は表示されません。1 つも見つからない場合の終了コードは `1` です。
+
+---
 
 ### `vehicle-diag analyze` — オフラインログ解析
 
