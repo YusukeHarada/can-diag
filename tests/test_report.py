@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from can_diag.report.html import _busload_chart_b64, _frame_period_rows, render
-from can_diag.stats import FrameStats, compute
+from vehicle_diag.report.html import _busload_chart_b64, _frame_period_rows, render
+from vehicle_diag.stats import FrameStats, compute
 
 
 def test_busload_chart_empty() -> None:
@@ -36,8 +36,8 @@ def test_frame_period_rows_multiple_frames() -> None:
 
 def test_write_decoded_non_uds_payload(tmp_path: Path) -> None:
     """Message with non-UDS payload (u is None) writes row with empty UDS fields."""
-    from can_diag.model import Direction, IsoTpMessage
-    from can_diag.report.csv_writer import write_decoded
+    from vehicle_diag.model import Direction, IsoTpMessage
+    from vehicle_diag.report.csv_writer import write_decoded
 
     msg = IsoTpMessage(
         timestamp=1.0,
@@ -63,4 +63,4 @@ def test_render_creates_html(tmp_path: Path) -> None:
     render(result, source_file="test.log", output_path=out)
     assert out.exists()
     content = out.read_text(encoding="utf-8")
-    assert "can-diag" in content
+    assert "vehicle-diag" in content

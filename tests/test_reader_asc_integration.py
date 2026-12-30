@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from can_diag.model import Direction
-from can_diag.pipeline import run
-from can_diag.reader import asc
+from vehicle_diag.model import Direction
+from vehicle_diag.pipeline import run
+from vehicle_diag.reader import asc
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -63,7 +63,7 @@ def test_pipeline_asc_j1939_summary() -> None:
 def test_cli_analyze_asc(tmp_path: Path) -> None:
     from click.testing import CliRunner
 
-    from can_diag.cli import main
+    from vehicle_diag.cli import main
 
     runner = CliRunner()
     result = runner.invoke(

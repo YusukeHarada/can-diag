@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from can_diag.reader.loader import load
+from vehicle_diag.reader.loader import load
 
 
 def test_unsupported_format_raises() -> None:

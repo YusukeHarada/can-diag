@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 import can
 import pytest
 
-from can_diag.live import can_msg_to_frame, receive_loop
-from can_diag.model import Direction
+from vehicle_diag.live import can_msg_to_frame, receive_loop
+from vehicle_diag.model import Direction
 
 
 def _make_msg(

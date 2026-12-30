@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from can_diag.model import Direction
-from can_diag.reader import candump
+from vehicle_diag.model import Direction
+from vehicle_diag.reader import candump
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

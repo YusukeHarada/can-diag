@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "can-diag"
+name = "vehicle-diag"
 version = "0.1.0"
 description = "CAN bus log analyzer and diagnostic tool with UDS/J1939 decoding"
 readme = "README.md"
@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-can-diag = "can_diag.cli:main"
+vehicle-diag = "vehicle_diag.cli:main"
 
 [project.optional-dependencies]
 pcan = ["python-can[pcan]"]
@@ -44,16 +44,16 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/can_diag"]
+packages = ["src/vehicle_diag"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--cov=can_diag --cov-report=term-missing --cov-fail-under=100"
+addopts = "--cov=vehicle_diag --cov-report=term-missing --cov-fail-under=100"
 
 [tool.coverage.run]
-source = ["can_diag"]
+source = ["vehicle_diag"]
 branch = true
-omit = ["src/can_diag/gui/*"]
+omit = ["src/vehicle_diag/gui/*"]
 
 [tool.coverage.report]
 exclude_lines = [
@@ -65,7 +65,7 @@ exclude_lines = [
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
-exclude = ["src/can_diag/gui/"]
+exclude = ["src/vehicle_diag/gui/"]
 
 [[tool.mypy.overrides]]
 module = ["numpy.*", "matplotlib.*"]

@@ -1,6 +1,6 @@
 """Tests for UDS decoder."""
 
-from can_diag.decoder.uds import decode
+from vehicle_diag.decoder.uds import decode
 
 
 class TestDecodeRequest:

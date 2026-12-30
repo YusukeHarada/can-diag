@@ -1,6 +1,6 @@
 """Tests for model.py."""
 
-from can_diag.model import CanFrame, Direction, IsoTpMessage
+from vehicle_diag.model import CanFrame, Direction, IsoTpMessage
 
 
 def test_can_frame_defaults() -> None:

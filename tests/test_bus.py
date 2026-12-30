@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import can
 
-from can_diag.bus import _normalize_channel, open_bus
+from vehicle_diag.bus import _normalize_channel, open_bus
 
 
 def test_open_bus_virtual_returns_bus() -> None:

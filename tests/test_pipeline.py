@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from can_diag.pipeline import run
+from vehicle_diag.pipeline import run
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

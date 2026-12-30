@@ -1,6 +1,6 @@
 """Tests for J1939 decoder."""
 
-from can_diag.decoder.j1939 import build_can_id, decode_can_id
+from vehicle_diag.decoder.j1939 import build_can_id, decode_can_id
 
 
 class TestDecodeCanId:

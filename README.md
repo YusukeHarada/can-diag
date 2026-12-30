@@ -1,6 +1,8 @@
-# can-diag
+# vehicle-diag
 
 CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP 再組立て、リアルタイム送受信、ログリプレイ、GUI に対応。
+
+> 旧名称は `can-diag` です。コマンド名・パッケージ名（`vehicle_diag`）とも変更しました。設定ファイルの形式は変わらないため、既存の YAML は `--config` でそのまま使えます。
 
 ---
 
@@ -9,15 +11,15 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
 - [特徴](#特徴)
 - [インストール](#インストール)
 - [クイックスタート](#クイックスタート（ハードウェア不要）)
-- [GUI](#gui--can-diag-gui)
+- [GUI](#gui--vehicle-diag-gui)
 - [コマンドリファレンス](#コマンドリファレンス)
-  - [analyze — オフラインログ解析](#can-diag-analyze--オフラインログ解析)
-  - [live — リアルタイム受信](#can-diag-live--リアルタイム受信)
-  - [replay — ログリプレイ](#can-diag-replay--ログリプレイ)
-  - [send raw — 生フレーム送信](#can-diag-send-raw--生フレーム送信)
-  - [send uds — UDS 送信](#can-diag-send-uds--uds-送信)
-  - [send j1939 — J1939 フレーム送信](#can-diag-send-j1939--j1939-フレーム送信)
-  - [send list — 対話型送信](#can-diag-send-list--対話型メッセージ送信)
+  - [analyze — オフラインログ解析](#vehicle-diag-analyze--オフラインログ解析)
+  - [live — リアルタイム受信](#vehicle-diag-live--リアルタイム受信)
+  - [replay — ログリプレイ](#vehicle-diag-replay--ログリプレイ)
+  - [send raw — 生フレーム送信](#vehicle-diag-send-raw--生フレーム送信)
+  - [send uds — UDS 送信](#vehicle-diag-send-uds--uds-送信)
+  - [send j1939 — J1939 フレーム送信](#vehicle-diag-send-j1939--j1939-フレーム送信)
+  - [send list — 対話型送信](#vehicle-diag-send-list--対話型メッセージ送信)
 - [設定ファイル](#設定ファイル-yaml)
 - [ハードウェア接続](#ハードウェア接続)
 - [CAN ログの保存](#can-ログの保存)
@@ -48,21 +50,21 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
 
 ```bash
 # CLI のみ（CI 環境・サーバー等）
-pip install can-diag
+pip install vehicle-diag
 
 # GUI も使う場合
-pip install "can-diag[gui]"
+pip install "vehicle-diag[gui]"
 
 # CAN ハードウェアを使う場合（CLI・GUI 共通）
-pip install "can-diag[pcan]"    # PEAK PCAN-USB
-pip install "can-diag[kvaser]"  # Kvaser
+pip install "vehicle-diag[pcan]"    # PEAK PCAN-USB
+pip install "vehicle-diag[kvaser]"  # Kvaser
 
 # 組み合わせインストール
-pip install "can-diag[gui,pcan]"
+pip install "vehicle-diag[gui,pcan]"
 ```
 
-> **CLI と GUI は独立しています。** `pip install can-diag`（GUI なし）でも全コマンドは動作します。
-> CI パイプラインでは `pip install can-diag` だけで十分です。
+> **CLI と GUI は独立しています。** `pip install vehicle-diag`（GUI なし）でも全コマンドは動作します。
+> CI パイプラインでは `pip install vehicle-diag` だけで十分です。
 
 ---
 
@@ -72,26 +74,26 @@ pip install "can-diag[gui,pcan]"
 
 ```bash
 # 1. サンプルログを解析（UDS/J1939 デコード + 統計表示）
-can-diag analyze examples/sample.asc
+vehicle-diag analyze examples/sample.asc
 
 # 2. サンプルログをリプレイ（仮想バスに送信）
-can-diag replay examples/sample.asc --interface virtual
+vehicle-diag replay examples/sample.asc --interface virtual
 
 # 3. 設定ファイルをコピーしてリアルタイム受信
-cp examples/can-diag.yaml can-diag.yaml
-can-diag live --config can-diag.yaml
+cp examples/vehicle-diag.yaml vehicle-diag.yaml
+vehicle-diag live --config vehicle-diag.yaml
 
-# 4. GUI を起動（pip install "can-diag[gui]" が必要）
-can-diag gui
+# 4. GUI を起動（pip install "vehicle-diag[gui]" が必要）
+vehicle-diag gui
 ```
 
 ---
 
-## GUI — `can-diag gui`
+## GUI — `vehicle-diag gui`
 
 ```bash
-pip install "can-diag[gui]"
-can-diag gui
+pip install "vehicle-diag[gui]"
+vehicle-diag gui
 ```
 
 ### 画面構成
@@ -129,12 +131,12 @@ can-diag gui
 
 ## コマンドリファレンス
 
-### `can-diag analyze` — オフラインログ解析
+### `vehicle-diag analyze` — オフラインログ解析
 
 CANログファイルを読み込み、UDS/J1939 デコード・統計・レポートを出力します。
 
 ```
-can-diag analyze [OPTIONS] INPUT_FILE
+vehicle-diag analyze [OPTIONS] INPUT_FILE
 ```
 
 **対応フォーマット:** `.log`（candump）/ `.asc`（Vector ASC）/ `.blf`（BLF）/ `.csv`
@@ -156,31 +158,31 @@ can-diag analyze [OPTIONS] INPUT_FILE
 
 ```bash
 # 基本的な解析（UDS/J1939 デコード + 統計）
-can-diag analyze trace.asc
+vehicle-diag analyze trace.asc
 
 # CAN ID フィルタ（複数指定可）
-can-diag analyze trace.asc --filter-id 18DADAF9 --filter-id 18DAF9DA
+vehicle-diag analyze trace.asc --filter-id 18DADAF9 --filter-id 18DAF9DA
 
 # J1939 PGN フィルタ
-can-diag analyze trace.log --filter-pgn FECA
+vehicle-diag analyze trace.log --filter-pgn FECA
 
 # HTML レポートと CSV を同時出力
-can-diag analyze trace.asc --output-html report.html --output-csv decoded.csv
+vehicle-diag analyze trace.asc --output-html report.html --output-csv decoded.csv
 
 # タイムスタンプ範囲を指定して抽出
-can-diag analyze trace.log --ts-start 10.0 --ts-end 20.0
+vehicle-diag analyze trace.log --ts-start 10.0 --ts-end 20.0
 
 # UDS のみデコード（J1939 デコードを無効化）
-can-diag analyze trace.asc --no-j1939
+vehicle-diag analyze trace.asc --no-j1939
 
 # CI パイプラインでの利用例（終了コードでエラー検出）
-can-diag analyze trace.log --no-stats --output-csv result.csv
+vehicle-diag analyze trace.log --no-stats --output-csv result.csv
 ```
 
 **出力例:**
 
 ```
-can-diag v0.1.0  |  Input: sample.asc  |  Frames: 8  |  Duration: 0.200s
+vehicle-diag v0.1.0  |  Input: sample.asc  |  Frames: 8  |  Duration: 0.200s
 ────────────────────────────────────────────────────────────────────────────
 TIMESTAMP     DIR  CAN-ID      DECODE
 ────────────────────────────────────────────────────────────────────────────
@@ -201,12 +203,12 @@ TIMESTAMP     DIR  CAN-ID      DECODE
 
 ---
 
-### `can-diag live` — リアルタイム受信
+### `vehicle-diag live` — リアルタイム受信
 
 CAN バスに接続してフレームをリアルタイムで受信・デコード表示します。
 
 ```
-can-diag live [OPTIONS]
+vehicle-diag live [OPTIONS]
 ```
 
 | オプション | 説明 |
@@ -227,40 +229,40 @@ Ctrl+C で停止します。
 
 ```bash
 # 設定ファイルを使ってリアルタイム受信
-can-diag live --config can-diag.yaml
+vehicle-diag live --config vehicle-diag.yaml
 
 # オプションで直接指定（設定ファイル不要）
-can-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
 
 # 受信しながらファイルに保存（candump 形式）
-can-diag live --config can-diag.yaml --log-file trace.log
+vehicle-diag live --config vehicle-diag.yaml --log-file trace.log
 
 # 受信しながら Vector ASC 形式で保存
-can-diag live --config can-diag.yaml --log-file trace.asc
+vehicle-diag live --config vehicle-diag.yaml --log-file trace.asc
 
 # 受信しながら JSON Lines 形式で保存
-can-diag live --config can-diag.yaml --log-file trace.jsonl
+vehicle-diag live --config vehicle-diag.yaml --log-file trace.jsonl
 
 # RX フレームのみ表示しつつ ASC で保存
-can-diag live --config can-diag.yaml --filter-direction RX --log-file rx_only.asc
+vehicle-diag live --config vehicle-diag.yaml --filter-direction RX --log-file rx_only.asc
 ```
 
 **ログ保存形式:**
 
 | 拡張子 | 形式 | 特徴 |
 |--------|------|------|
-| `.log` | candump | テキスト。`can-diag replay` でそのまま再生可能 |
+| `.log` | candump | テキスト。`vehicle-diag replay` でそのまま再生可能 |
 | `.asc` | Vector ASC | テキスト。CANalyzer / CANoe と互換 |
 | `.jsonl` | JSON Lines | 構造化ログ。1行1フレームで JSON パース可能 |
 
 ---
 
-### `can-diag replay` — ログリプレイ
+### `vehicle-diag replay` — ログリプレイ
 
 CANログファイルをタイムスタンプ順に再生して CAN バスに送信します。
 
 ```
-can-diag replay [OPTIONS] INPUT_FILE
+vehicle-diag replay [OPTIONS] INPUT_FILE
 ```
 
 | オプション | デフォルト | 説明 |
@@ -278,24 +280,24 @@ can-diag replay [OPTIONS] INPUT_FILE
 
 ```bash
 # 1倍速でリプレイ（仮想バス）
-can-diag replay examples/sample.asc --config can-diag.yaml
+vehicle-diag replay examples/sample.asc --config vehicle-diag.yaml
 
 # 2倍速でリプレイ
-can-diag replay trace.log --config can-diag.yaml --speed 2.0
+vehicle-diag replay trace.log --config vehicle-diag.yaml --speed 2.0
 
 # 特定 CAN ID のみ再生
-can-diag replay trace.asc --config can-diag.yaml --filter-id 18DADAF9
+vehicle-diag replay trace.asc --config vehicle-diag.yaml --filter-id 18DADAF9
 
 # 実機接続でリプレイ
-can-diag replay trace.log --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+vehicle-diag replay trace.log --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
 ```
 
 ---
 
-### `can-diag send raw` — 生フレーム送信
+### `vehicle-diag send raw` — 生フレーム送信
 
 ```
-can-diag send raw [OPTIONS] DATA_HEX...
+vehicle-diag send raw [OPTIONS] DATA_HEX...
 ```
 
 | オプション | 説明 |
@@ -311,20 +313,20 @@ can-diag send raw [OPTIONS] DATA_HEX...
 
 ```bash
 # 29-bit 拡張フレームを送信
-can-diag send raw --config can-diag.yaml --id 18DADAF9 02 3E 00
+vehicle-diag send raw --config vehicle-diag.yaml --id 18DADAF9 02 3E 00
 
 # 11-bit 標準フレームを送信
-can-diag send raw --config can-diag.yaml --id 7DF 02 01 0D --standard
+vehicle-diag send raw --config vehicle-diag.yaml --id 7DF 02 01 0D --standard
 ```
 
 ---
 
-### `can-diag send uds` — UDS 送信
+### `vehicle-diag send uds` — UDS 送信
 
 ISO-TP で UDS リクエストを送信し、応答を受信してデコード表示します。
 
 ```
-can-diag send uds [OPTIONS] DATA_HEX...
+vehicle-diag send uds [OPTIONS] DATA_HEX...
 ```
 
 | オプション | デフォルト | 説明 |
@@ -341,13 +343,13 @@ can-diag send uds [OPTIONS] DATA_HEX...
 
 ```bash
 # ReadDataByIdentifier DID=0xF190 (VIN)
-can-diag send uds --config can-diag.yaml --id 18DADAF9 22 F1 90
+vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 22 F1 90
 
 # DiagnosticSessionControl (ExtendedDiagnosticSession)
-can-diag send uds --config can-diag.yaml --id 18DADAF9 10 03
+vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 10 03
 
 # タイムアウトを 5 秒に延長
-can-diag send uds --config can-diag.yaml --id 18DADAF9 --timeout 5.0 22 F1 90
+vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 --timeout 5.0 22 F1 90
 ```
 
 **UDS サービス ID 早見表:**
@@ -362,12 +364,12 @@ can-diag send uds --config can-diag.yaml --id 18DADAF9 --timeout 5.0 22 F1 90
 
 ---
 
-### `can-diag send j1939` — J1939 フレーム送信
+### `vehicle-diag send j1939` — J1939 フレーム送信
 
 PGN / SA / DA から CAN ID を自動計算して送信します。
 
 ```
-can-diag send j1939 [OPTIONS] DATA_HEX...
+vehicle-diag send j1939 [OPTIONS] DATA_HEX...
 ```
 
 | オプション | デフォルト | 説明 |
@@ -395,26 +397,26 @@ can-diag send j1939 [OPTIONS] DATA_HEX...
 
 ```bash
 # PDU1形式（DA=0xDA を PGN に埋め込み）
-can-diag send j1939 --config can-diag.yaml \
+vehicle-diag send j1939 --config vehicle-diag.yaml \
   --pgn F004 --sa F9 --da DA 22 F1 90
 
 # PDU2形式（ブロードキャスト、DA=FF）
-can-diag send j1939 --config can-diag.yaml \
+vehicle-diag send j1939 --config vehicle-diag.yaml \
   --pgn FECA --sa 00 --da FF FE CA 00 00 00 00 00
 
 # 優先度を変更（デフォルト: 6）
-can-diag send j1939 --config can-diag.yaml \
+vehicle-diag send j1939 --config vehicle-diag.yaml \
   --pgn F004 --sa F9 --da DA --priority 3 22 F1 90
 ```
 
 ---
 
-### `can-diag send list` — 対話型メッセージ送信
+### `vehicle-diag send list` — 対話型メッセージ送信
 
 設定ファイルで定義したメッセージ一覧を表示し、番号選択で送信します。周期送信にも対応しています。
 
 ```
-can-diag send list [OPTIONS]
+vehicle-diag send list [OPTIONS]
 ```
 
 | オプション | 説明 |
@@ -429,7 +431,7 @@ can-diag send list [OPTIONS]
 **使用例:**
 
 ```bash
-can-diag send list --config can-diag.yaml
+vehicle-diag send list --config vehicle-diag.yaml
 ```
 
 **操作方法:**
@@ -461,11 +463,11 @@ No.  名前               CAN-ID      データ         周期
 
 ## 設定ファイル（YAML）
 
-`can-diag live` / `can-diag send` 系コマンド / GUI はすべて YAML 設定ファイルに対応しています。
+`vehicle-diag live` / `vehicle-diag send` 系コマンド / GUI はすべて YAML 設定ファイルに対応しています。
 
 ```bash
 # サンプルをコピーして使う
-cp examples/can-diag.yaml can-diag.yaml
+cp examples/vehicle-diag.yaml vehicle-diag.yaml
 ```
 
 ```yaml
@@ -502,10 +504,10 @@ messages:
 
 ```bash
 # 設定ファイルの interface だけ pcan に上書き
-can-diag live --config can-diag.yaml --interface pcan --bitrate 250000
+vehicle-diag live --config vehicle-diag.yaml --interface pcan --bitrate 250000
 ```
 
-詳細なコメント付きサンプルは [`examples/can-diag.yaml`](examples/can-diag.yaml) を参照してください。
+詳細なコメント付きサンプルは [`examples/vehicle-diag.yaml`](examples/vehicle-diag.yaml) を参照してください。
 
 ---
 
@@ -513,35 +515,35 @@ can-diag live --config can-diag.yaml --interface pcan --bitrate 250000
 
 | ハードウェア | interface 値 | 追加手順 |
 |------------|-------------|---------|
-| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install "can-diag[pcan]"` |
-| Kvaser | `kvaser` | Kvaser ドライバ + `pip install "can-diag[kvaser]"` |
+| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install "vehicle-diag[pcan]"` |
+| Kvaser | `kvaser` | Kvaser ドライバ + `pip install "vehicle-diag[kvaser]"` |
 | 仮想バス（テスト用） | `virtual` | 追加手順なし |
 
 実機接続後は `interface` を変更するだけでコードの変更は不要です:
 
 ```bash
 # 開発時（仮想バス）
-can-diag live --interface virtual
+vehicle-diag live --interface virtual
 
 # 実機接続時（PCAN）
-can-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
 ```
 
 ---
 
 ## CAN ログの保存
 
-`can-diag live` の `--log-file` オプションで受信ログをファイルに保存できます。保存したファイルは `can-diag replay` / `can-diag analyze` / GUI のログ解析タブでそのまま使えます。
+`vehicle-diag live` の `--log-file` オプションで受信ログをファイルに保存できます。保存したファイルは `vehicle-diag replay` / `vehicle-diag analyze` / GUI のログ解析タブでそのまま使えます。
 
 ```bash
 # 受信しながら candump 形式で保存
-can-diag live --config can-diag.yaml --log-file trace.log
+vehicle-diag live --config vehicle-diag.yaml --log-file trace.log
 
 # 保存したログを解析
-can-diag analyze trace.log
+vehicle-diag analyze trace.log
 
 # 保存したログをリプレイ
-can-diag replay trace.log --config can-diag.yaml
+vehicle-diag replay trace.log --config vehicle-diag.yaml
 ```
 
 ---

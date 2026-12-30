@@ -1,6 +1,6 @@
 """Tests for stats.py."""
 
-from can_diag.stats import FrameStats, compute
+from vehicle_diag.stats import FrameStats, compute
 
 
 def test_compute_empty() -> None:

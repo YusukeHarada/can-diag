@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from can_diag.model import CanFrame, Direction
-from can_diag.trace import TraceRow, build_trace_rows
+from vehicle_diag.model import CanFrame, Direction
+from vehicle_diag.trace import TraceRow, build_trace_rows
 
 
 def _make_frame(
@@ -219,7 +219,7 @@ def test_cli_error_frame_display(tmp_path: Path) -> None:
 
     from click.testing import CliRunner
 
-    from can_diag.cli import main
+    from vehicle_diag.cli import main
 
     # エラーフレームを表現: candump の "E" フラグ付き行が必要だが
     # 代替として 11-bit 標準フレームを使い RAW パスを通す
@@ -256,8 +256,8 @@ def test_cli_print_trace_error_frame() -> None:
     from io import StringIO
     from unittest.mock import patch
 
-    from can_diag.cli import _print_trace
-    from can_diag.model import Direction
+    from vehicle_diag.cli import _print_trace
+    from vehicle_diag.model import Direction
 
     error_row = TraceRow(
         timestamp=0.1,
@@ -287,7 +287,7 @@ def test_empty_frames_returns_empty_rows() -> None:
 # ---------------------------------------------------------------------------
 
 def test_frame_filter_direction_rx() -> None:
-    from can_diag.filter import FrameFilter
+    from vehicle_diag.filter import FrameFilter
     rx_frame = _make_frame(
         0.0, 0x18DADAF9, bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]), direction=Direction.RX
     )
@@ -300,7 +300,7 @@ def test_frame_filter_direction_rx() -> None:
 
 
 def test_frame_filter_direction_tx() -> None:
-    from can_diag.filter import FrameFilter
+    from vehicle_diag.filter import FrameFilter
     rx_frame = _make_frame(
         0.0, 0x18DADAF9, bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]), direction=Direction.RX
     )
@@ -313,7 +313,7 @@ def test_frame_filter_direction_tx() -> None:
 
 
 def test_frame_filter_direction_none_passes_all() -> None:
-    from can_diag.filter import FrameFilter
+    from vehicle_diag.filter import FrameFilter
     rx_frame = _make_frame(
         0.0, 0x18DADAF9, bytes([0x02, 0x10, 0x01, 0, 0, 0, 0, 0]), direction=Direction.RX
     )

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from can_diag.cli import main
+from vehicle_diag.cli import main
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -39,7 +39,7 @@ def test_analyze_with_html_output(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert out.exists()
     content = out.read_text(encoding="utf-8")
-    assert "can-diag" in content
+    assert "vehicle-diag" in content
 
 
 def test_analyze_with_csv_output(tmp_path: Path) -> None:
@@ -214,8 +214,8 @@ def test_live_basic_virtual() -> None:
     """[live] --interface virtual で起動し receive_loop が呼ばれること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop") as mock_loop,
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop") as mock_loop,
     ):
         runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "virtual"])
@@ -228,8 +228,8 @@ def test_live_keyboard_interrupt_stops_gracefully() -> None:
     """[live] receive_loop が KeyboardInterrupt を発生させると停止メッセージが出ること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop", side_effect=KeyboardInterrupt),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop", side_effect=KeyboardInterrupt),
     ):
         runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "virtual"])
@@ -239,7 +239,7 @@ def test_live_keyboard_interrupt_stops_gracefully() -> None:
 
 def test_live_exception_exits_with_error() -> None:
     """[live] open_bus が例外を送出するとエラーメッセージを出して終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
         runner = CliRunner()
         result = runner.invoke(main, ["live", "--interface", "pcan"])
     assert result.exit_code == 1
@@ -250,8 +250,8 @@ def test_live_with_config_file() -> None:
     """[live] --config でYAMLを読み込んで設定が反映されること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -266,8 +266,8 @@ def test_live_cli_overrides_config() -> None:
     """[live] CLIオプションが設定ファイルの値を上書きすること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -292,8 +292,8 @@ def test_live_filter_direction_applied() -> None:
         captured_on_frame.append(on_frame)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop", side_effect=fake_loop),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -308,8 +308,8 @@ def test_live_no_uds_flag() -> None:
     """[live] --no-uds オプションが設定に反映されること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -322,8 +322,8 @@ def test_live_channel_and_j1939_override() -> None:
     """[live] --channel と --no-j1939 オプションが設定ファイルを上書きすること。"""
     mock_bus = _make_mock_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -341,7 +341,7 @@ def test_live_channel_and_j1939_override() -> None:
 
 def test_live_on_frame_processes_and_filters() -> None:
     """[live] on_frame がフレームを受信してデコード表示し、フィルタ対象は除外すること。"""
-    from can_diag.model import CanFrame, Direction
+    from vehicle_diag.model import CanFrame, Direction
 
     mock_bus = _make_mock_bus()
     captured_on_frame: list[object] = []
@@ -352,8 +352,8 @@ def test_live_on_frame_processes_and_filters() -> None:
         captured_on_frame.append(on_frame)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop", side_effect=fake_loop),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -390,8 +390,8 @@ def test_live_log_file_creates_file(tmp_path: Path) -> None:
     mock_bus = _make_mock_bus()
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -406,7 +406,7 @@ def test_live_log_file_creates_file(tmp_path: Path) -> None:
 
 def test_live_log_file_writes_frame(tmp_path: Path) -> None:
     """[live] on_frame が呼ばれるとログファイルにフレームが書かれること。"""
-    from can_diag.model import CanFrame, Direction
+    from vehicle_diag.model import CanFrame, Direction
 
     log_path = tmp_path / "trace.log"
     mock_bus = _make_mock_bus()
@@ -421,8 +421,8 @@ def test_live_log_file_writes_frame(tmp_path: Path) -> None:
         on_frame(frame)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop", side_effect=fake_loop),
     ):
         runner = CliRunner()
         runner.invoke(
@@ -440,8 +440,8 @@ def test_live_log_file_asc(tmp_path: Path) -> None:
     mock_bus = _make_mock_bus()
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -457,7 +457,7 @@ def test_live_log_file_jsonl(tmp_path: Path) -> None:
     """[live] .jsonl 拡張子のログファイルが JSON Lines 形式で書き込まれること。"""
     import json as _json
 
-    from can_diag.model import CanFrame, Direction
+    from vehicle_diag.model import CanFrame, Direction
 
     log_path = tmp_path / "trace.jsonl"
     mock_bus = _make_mock_bus()
@@ -472,8 +472,8 @@ def test_live_log_file_jsonl(tmp_path: Path) -> None:
         on_frame(frame)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.receive_loop", side_effect=fake_loop),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.receive_loop", side_effect=fake_loop),
     ):
         runner = CliRunner()
         runner.invoke(
@@ -490,7 +490,7 @@ def test_live_log_file_unsupported_extension(tmp_path: Path) -> None:
     log_path = tmp_path / "trace.blf"
     mock_bus = _make_mock_bus()
 
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -514,7 +514,7 @@ def _make_mock_send_bus() -> MagicMock:
 def test_send_raw_basic() -> None:
     """[send raw] open_bus が呼ばれ、bus.send が実行されること。"""
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -529,7 +529,7 @@ def test_send_raw_standard_frame() -> None:
     """[send raw] --standard で 11-bit フレームが送信されること。"""
     import can as can_module
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         runner.invoke(
             main,
@@ -542,7 +542,7 @@ def test_send_raw_standard_frame() -> None:
 
 def test_send_raw_exception_exits_with_error() -> None:
     """[send raw] open_bus が例外を送出するとエラー終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -564,7 +564,7 @@ def test_send_uds_with_response() -> None:
     mock_msg.is_error_frame = False
     mock_msg.timestamp = 0.5
     mock_bus.recv.return_value = mock_msg
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -584,7 +584,7 @@ def test_send_uds_decodes_positive_response() -> None:
     mock_bus.recv.return_value = can_module.Message(
         arbitration_id=0x18DAF9DA, data=bytes.fromhex("0662F190414243")
     )
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         result = CliRunner().invoke(main, ["send", "uds", "--id", "18DADAF9", "22", "F1", "90"])
     assert result.exit_code == 0
     assert "ReadDataByIdentifier" in result.output
@@ -600,7 +600,7 @@ def test_send_uds_response_id_option() -> None:
         arbitration_id=0x222, data=bytes.fromhex("025003")
     )
     base = ["send", "uds", "--id", "100"]
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         without = CliRunner().invoke(main, [*base, "10", "03"])
         given = CliRunner().invoke(main, [*base, "--response-id", "222", "10", "03"])
     assert "警告" in without.output
@@ -612,7 +612,7 @@ def test_send_uds_timeout() -> None:
     """[send uds] タイムアウトした場合にメッセージが表示されること。"""
     mock_bus = _make_mock_send_bus()
     mock_bus.recv.return_value = None
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -626,7 +626,7 @@ def test_send_uds_timeout() -> None:
 
 def test_send_uds_exception_exits_with_error() -> None:
     """[send uds] 例外でエラー終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("エラー")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("エラー")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -640,7 +640,7 @@ def test_send_j1939_basic() -> None:
     """[send j1939] CAN ID が自動計算されて送信されること。"""
     import can as can_module
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -659,7 +659,7 @@ def test_send_j1939_pdu1_da_embedded() -> None:
     """[send j1939] PDU1 (PF<0xF0) では DA が PGN の PS バイトに埋め込まれること。"""
     import can as can_module
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
         runner = CliRunner()
         runner.invoke(
             main,
@@ -674,7 +674,7 @@ def test_send_j1939_pdu1_da_embedded() -> None:
 
 def test_send_j1939_exception_exits_with_error() -> None:
     """[send j1939] 例外でエラー終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -687,7 +687,7 @@ def test_send_j1939_exception_exits_with_error() -> None:
 def test_send_with_config_file() -> None:
     """[send raw] --config でバス設定が読み込まれること。"""
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open:
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open:
         runner = CliRunner()
         runner.invoke(
             main,
@@ -701,7 +701,7 @@ def test_send_with_config_file() -> None:
 def test_send_raw_config_overrides_channel_bitrate() -> None:
     """[send raw] --channel/--bitrate が設定ファイルを上書きすること。"""
     mock_bus = _make_mock_send_bus()
-    with patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open:
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open:
         runner = CliRunner()
         runner.invoke(
             main,
@@ -730,8 +730,8 @@ def test_replay_basic() -> None:
     """[replay] sample.log を再生すると replay_frames が呼ばれること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames") as mock_replay,
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames") as mock_replay,
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -760,8 +760,8 @@ def test_replay_keyboard_interrupt_stops_gracefully() -> None:
     """[replay] KeyboardInterrupt で停止メッセージが出ること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames", side_effect=KeyboardInterrupt),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames", side_effect=KeyboardInterrupt),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -774,7 +774,7 @@ def test_replay_keyboard_interrupt_stops_gracefully() -> None:
 
 def test_replay_exception_exits_with_error() -> None:
     """[replay] open_bus が例外を送出するとエラー終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -788,8 +788,8 @@ def test_replay_with_speed_option() -> None:
     """[replay] --speed オプションが replay_frames に渡されること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames") as mock_replay,
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames") as mock_replay,
     ):
         runner = CliRunner()
         runner.invoke(
@@ -805,8 +805,8 @@ def test_replay_with_filter_id() -> None:
     """[replay] --filter-id でフレームが絞り込まれること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames") as mock_replay,
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames") as mock_replay,
     ):
         runner = CliRunner()
         runner.invoke(
@@ -815,7 +815,7 @@ def test_replay_with_filter_id() -> None:
              "--interface", "virtual", "--filter-id", "18DADAF9"],
         )
     args, kwargs = mock_replay.call_args
-    from can_diag.model import CanFrame as _CanFrame
+    from vehicle_diag.model import CanFrame as _CanFrame
     frames: list[_CanFrame] = args[1]
     assert all(f.can_id == 0x18DADAF9 for f in frames)
 
@@ -824,8 +824,8 @@ def test_replay_with_config_file() -> None:
     """[replay] --config でバス設定が読み込まれること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
-        patch("can_diag.cli.replay_frames"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("vehicle_diag.cli.replay_frames"),
     ):
         runner = CliRunner()
         runner.invoke(
@@ -840,8 +840,8 @@ def test_replay_completion_message() -> None:
     """[replay] 再生完了メッセージが表示されること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -856,8 +856,8 @@ def test_replay_config_overrides_channel_bitrate() -> None:
     """[replay] --channel/--bitrate が設定ファイルを上書きすること。"""
     mock_bus = _make_mock_replay_bus()
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus) as mock_open,
-        patch("can_diag.cli.replay_frames"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus) as mock_open,
+        patch("vehicle_diag.cli.replay_frames"),
     ):
         runner = CliRunner()
         runner.invoke(
@@ -876,7 +876,7 @@ def test_replay_run_exception_exits_with_error(tmp_path: Path) -> None:
     """[replay] ファイル読み込みで例外が発生するとエラー終了すること。"""
     bad = tmp_path / "bad.asc"
     bad.write_text("not valid asc content\n")
-    with patch("can_diag.cli.run", side_effect=RuntimeError("読み込みエラー")):
+    with patch("vehicle_diag.cli.run", side_effect=RuntimeError("読み込みエラー")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -888,7 +888,7 @@ def test_replay_run_exception_exits_with_error(tmp_path: Path) -> None:
 
 def test_replay_on_send_displays_trace() -> None:
     """[replay] on_send が呼ばれるとフレームの trace 行が表示されること。"""
-    from can_diag.model import CanFrame, Direction
+    from vehicle_diag.model import CanFrame, Direction
 
     mock_bus = _make_mock_replay_bus()
     captured_on_send: list[object] = []
@@ -904,8 +904,8 @@ def test_replay_on_send_displays_trace() -> None:
         captured_on_send.append(on_send)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.replay_frames", side_effect=fake_replay),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.replay_frames", side_effect=fake_replay),
     ):
         runner = CliRunner()
         runner.invoke(
@@ -933,9 +933,9 @@ def test_send_list_basic() -> None:
     mock_bus.__enter__ = MagicMock(return_value=mock_bus)
     mock_bus.__exit__ = MagicMock(return_value=False)
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.run_send_list") as mock_run,
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.run_send_list") as mock_run,
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -962,9 +962,9 @@ def test_send_list_keyboard_interrupt_stops() -> None:
     mock_bus.__enter__ = MagicMock(return_value=mock_bus)
     mock_bus.__exit__ = MagicMock(return_value=False)
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.run_send_list", side_effect=KeyboardInterrupt),
-        patch("can_diag.cli.receive_loop"),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.run_send_list", side_effect=KeyboardInterrupt),
+        patch("vehicle_diag.cli.receive_loop"),
     ):
         runner = CliRunner()
         result = runner.invoke(
@@ -977,7 +977,7 @@ def test_send_list_keyboard_interrupt_stops() -> None:
 
 def test_send_list_exception_exits_with_error() -> None:
     """[send list] open_bus が例外を送出するとエラー終了すること。"""
-    with patch("can_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
+    with patch("vehicle_diag.cli.open_bus", side_effect=RuntimeError("接続失敗")):
         runner = CliRunner()
         result = runner.invoke(
             main,
@@ -990,7 +990,7 @@ def test_send_list_exception_exits_with_error() -> None:
 
 def test_send_list_on_frame_displays_trace() -> None:
     """[send list] 受信フレームが trace 表示されること。"""
-    from can_diag.model import CanFrame, Direction
+    from vehicle_diag.model import CanFrame, Direction
 
     mock_bus = MagicMock()
     mock_bus.__enter__ = MagicMock(return_value=mock_bus)
@@ -1003,9 +1003,9 @@ def test_send_list_on_frame_displays_trace() -> None:
         captured_receive.append(on_frame)
 
     with (
-        patch("can_diag.cli.open_bus", return_value=mock_bus),
-        patch("can_diag.cli.run_send_list"),
-        patch("can_diag.cli.receive_loop", side_effect=fake_receive_loop),
+        patch("vehicle_diag.cli.open_bus", return_value=mock_bus),
+        patch("vehicle_diag.cli.run_send_list"),
+        patch("vehicle_diag.cli.receive_loop", side_effect=fake_receive_loop),
     ):
         runner = CliRunner()
         runner.invoke(
