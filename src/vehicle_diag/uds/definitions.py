@@ -73,6 +73,16 @@ NEGATIVE_RESPONSE_SID = 0x7F
 RESPONSE_BIT = 0x40
 
 
+RESPONSE_PENDING = 0x78
+
+
+def is_response_pending(payload: bytes) -> bool:
+    """NRC 0x78 (処理中。最終応答は後から届く) の否定応答かどうかを返す。"""
+    return len(payload) >= 3 and payload[0] == NEGATIVE_RESPONSE_SID and (
+        payload[2] == RESPONSE_PENDING
+    )
+
+
 def is_request_sid(sid: int) -> bool:
     """リクエスト SID なら True。
 

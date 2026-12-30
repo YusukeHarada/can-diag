@@ -117,4 +117,4 @@ def test_simulate_stops_normally() -> None:
 def test_simulate_port_in_use(sim: DoIPSimulator) -> None:
     result = CliRunner().invoke(main, ["simulate", "--port", str(sim.port)])
     assert result.exit_code == 1
-    assert "起動できません" in result.output
+    assert "[ERROR]" in result.output

@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 import can
+import pytest
 from pytest import approx as pytest_approx
 
 from vehicle_diag.sender import (
@@ -192,7 +193,6 @@ def test_send_isotp_multi_frame_cts() -> None:
 
 def test_send_isotp_multi_frame_fc_timeout() -> None:
     """FC 受信タイムアウト時に TimeoutError を送出すること。"""
-    import pytest
     mock_bus = MagicMock(spec=can.BusABC)
     mock_bus.recv.return_value = None
     with pytest.raises(TimeoutError):
@@ -201,7 +201,6 @@ def test_send_isotp_multi_frame_fc_timeout() -> None:
 
 def test_send_isotp_multi_frame_fc_overflow() -> None:
     """FC Overflow(fs=2) 受信時に ValueError を送出すること。"""
-    import pytest
     mock_bus = MagicMock(spec=can.BusABC)
     mock_bus.recv.return_value = _make_fc(fs=2)
     with pytest.raises(ValueError, match="Overflow"):
@@ -221,7 +220,6 @@ def test_send_isotp_multi_frame_fc_wait_then_cts() -> None:
 
 def test_send_isotp_multi_frame_fc_wait_timeout() -> None:
     """FC Wait 後の再受信でタイムアウトした場合に TimeoutError を送出すること。"""
-    import pytest
     mock_bus = MagicMock(spec=can.BusABC)
     mock_bus.recv.side_effect = [_make_fc(fs=1), None]
     with pytest.raises(TimeoutError):
@@ -230,7 +228,6 @@ def test_send_isotp_multi_frame_fc_wait_timeout() -> None:
 
 def test_send_isotp_multi_frame_invalid_pci() -> None:
     """FC 以外の PCI を受信した場合に ValueError を送出すること。"""
-    import pytest
     mock_bus = MagicMock(spec=can.BusABC)
     bad_fc = can.Message(
         arbitration_id=0x18DAF9DA,
@@ -470,3 +467,31 @@ def test_recv_response_timeout_returns_none() -> None:
     assert result is None
 
 
+def test_send_isotp_keeps_waiting_on_repeated_fc_wait() -> None:
+    """FC(Wait) が続いても CTS を受け取るまで CF を送らないこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.side_effect = [_make_fc(fs=1), _make_fc(fs=1), _make_fc(fs=0)]
+    send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+    assert mock_bus.recv.call_count == 3
+    assert mock_bus.send.call_count == 3
+
+
+def test_send_isotp_gives_up_on_endless_fc_wait() -> None:
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_fc(fs=1)
+    with pytest.raises(TimeoutError, match="Wait"):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+    assert mock_bus.send.call_count == 1  # FF のみ
+
+
+def test_send_isotp_invalid_flow_status() -> None:
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_fc(fs=3)
+    with pytest.raises(ValueError, match="Flow Status"):
+        send_isotp(mock_bus, 0x18DADAF9, bytes(20))
+
+
+def test_isotp_length_limit() -> None:
+    assert build_isotp_frames(bytes(4095))[0][:2] == b"\x1f\xff"
+    with pytest.raises(ValueError, match="4095"):
+        build_isotp_frames(bytes(4096))

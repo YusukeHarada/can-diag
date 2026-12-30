@@ -23,12 +23,13 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 |------|------|
 | `cli.py` | CAN 系コマンド（analyze / live / replay / send / gui） |
 | `cli_diag.py` | `diag` / `simulate` コマンド |
+| `cli_common.py` | CAN を使うコマンドに共通のオプション |
 | `uds/definitions.py` | SID・NRC の定義。**他のモジュールで重複定義しない** |
 | `uds/services.py` | サービスごとのリクエスト生成と応答の解釈 |
 | `uds/service.py` | `DiagnosticService`。送受信の手順（NRC 0x78 の待機、応答の対応付け） |
 | `uds/log.py` | 送受信ログ（JSON Lines） |
-| `transport/` | 通信方式の共通インターフェース `Transport` と DoIP 実装 |
-| `simulator.py` | DoIP の疑似 ECU |
+| `transport/` | 通信方式の共通インターフェース `Transport` と DoIP / CAN の実装 |
+| `simulator.py` | 疑似 ECU（`SimulatedEcu`）と、それを DoIP / CAN で公開するクラス |
 | `sender.py` / `isotp.py` / `addressing.py` | CAN の送受信、ISO-TP、応答 CAN ID の導出 |
 | `decoder/` `reader/` `report/` `pipeline.py` `trace.py` `stats.py` | ログ解析 |
 | `gui/` | PySide6 GUI |
@@ -36,7 +37,7 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 ## ルール
 
 - 診断のロジックは `DiagnosticService` に置き、CLI / GUI には表示だけを書く。
-- UDS のバイト列は `udsoncan`、DoIP のフレームは `doipclient` に任せる（シミュレータは検証相手なので独立に実装）。
+- UDS のバイト列は `udsoncan`、DoIP のフレームは `doipclient` に任せる（シミュレータの DoIP 部分は検証相手なので独立に実装）。ISO-TP は `sender.py` をシミュレータも共用しているため、変更時は `can-isotp` など別の実装とも通信させて確認する。
 - 通信方式を増やすときは `Transport` を実装する。`DiagnosticService` は変更しない。
 - `Transport` の失敗は OSError 系、不正な引数・応答は ValueError で通知する。
 - CLI の終了コード: 0=成功、1=エラー、2=ECU の否定応答。
@@ -55,6 +56,9 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 - DiagnosticSessionControl の応答は P2 が 1ms 単位、**P2\* が 10ms 単位**。
 - サブファンクションのビット 7 (0x80) は応答抑制。抑制されるのは肯定応答だけ。
 - 29-bit 診断 ID は `18DA<宛先><送信元>`（物理）と `18DB<宛先><送信元>`（機能）。
+- 11-bit 診断 ID は `7E0`〜`7E7` の応答が +8、`7DF` が機能アドレス。診断では `7FF` 以下の ID を 11-bit とみなす。
+- 機能アドレスで要求しても、Flow Control は応答した ECU の物理アドレスへ送る。
+- python-can の `virtual` は同じプロセス内でしか通信できない。プロセス間の確認には `udp_multicast` を使う。
 - J1939 は PF < 0xF0 なら PGN の下位 8 ビットが宛先、0xF0 以上ならブロードキャスト。
 
 ## 統合の進捗
@@ -66,7 +70,7 @@ uds-client と uds-diag-tool-sub を本リポジトリへ統合している。
 | 1 | UDS 応答処理の修正、SID / NRC 定義の集約 | 完了 |
 | — | can-diag から vehicle-diag へ改名 | 完了 |
 | 2 | DoIP・診断サービス・シミュレータの移行 | 完了 |
-| 3 | 診断サービスを CAN (ISO-TP) でも使えるようにする | 未着手 |
+| 3 | 診断サービスを CAN (ISO-TP) でも使えるようにする | 完了 |
 | 4 | CSV 一括実行と入力チェックの移行 | 未着手 |
 | 5 | GUI に診断タブを追加、送信タブの不具合修正 | 未着手 |
 | 6 | 旧リポジトリに移行先を記載してアーカイブ | 未着手 |

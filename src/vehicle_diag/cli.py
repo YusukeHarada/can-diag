@@ -10,8 +10,9 @@ from typing import cast
 import click
 
 from vehicle_diag import __version__
-from vehicle_diag.addressing import response_filter
+from vehicle_diag.addressing import is_extended_id, response_filter
 from vehicle_diag.bus import open_bus
+from vehicle_diag.cli_common import bus_options, resolve_bus_config
 from vehicle_diag.cli_diag import diag, simulate
 from vehicle_diag.config import VehicleDiagConfig, load_config
 from vehicle_diag.filter import FrameFilter
@@ -26,6 +27,8 @@ from vehicle_diag.send_list import run_send_list
 from vehicle_diag.sender import build_j1939_can_id, recv_isotp_response, send_isotp, send_raw_frame
 from vehicle_diag.stats import AnalysisResult
 from vehicle_diag.trace import TraceRow, build_payload_row, build_trace_rows
+from vehicle_diag.uds.definitions import is_response_pending
+from vehicle_diag.uds.service import DEFAULT_PENDING_TIMEOUT
 
 
 @click.group()
@@ -304,37 +307,8 @@ def send() -> None:
     """CANフレームを送信する (raw / uds / j1939)。"""
 
 
-def _send_bus_options(f: click.decorators.FC) -> click.decorators.FC:
-    """send サブコマンド共通のバス接続オプションを付与するデコレータ。"""
-    f = click.option(
-        "--config", "config_path",
-        type=click.Path(exists=True, path_type=Path),
-        default=None, help="設定ファイル (YAML)",
-    )(f)
-    f = click.option("--interface", default=None, help="CANインターフェース")(f)
-    f = click.option("--channel", default=None, help="チャンネル")(f)
-    f = click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")(f)
-    return f
-
-
-def _resolve_bus_cfg(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
-) -> VehicleDiagConfig:
-    cfg = load_config(config_path) if config_path else VehicleDiagConfig()
-    if interface is not None:
-        cfg.bus.interface = interface
-    if channel is not None:
-        cfg.bus.channel = channel
-    if bitrate is not None:
-        cfg.bus.bitrate = bitrate
-    return cfg
-
-
 @send.command(name="raw")
-@_send_bus_options
+@bus_options
 @click.option("--id", "can_id_hex", required=True, help="CAN ID (hex, 例: 18FF0001)")
 @click.option("--standard", is_flag=True, default=False, help="11-bit 標準フレームとして送信")
 @click.argument("data_hex", nargs=-1, required=True)
@@ -348,7 +322,7 @@ def send_raw(
     data_hex: tuple[str, ...],
 ) -> None:
     """生の CAN フレームを送信する。DATA: 送信バイト列 (hex, 例: 01 02 03)"""
-    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
     can_id = int(can_id_hex, 16)
     data = bytes(int(b, 16) for b in data_hex)
     try:
@@ -362,10 +336,11 @@ def send_raw(
 
 
 @send.command(name="uds")
-@_send_bus_options
-@click.option("--id", "can_id_hex", required=True, help="送信先 CAN ID (hex)")
+@bus_options
+@click.option("--id", "can_id_hex", required=True,
+              help="送信先 CAN ID (hex)。7FF 以下なら 11-bit で送信")
 @click.option("--response-id", "response_id_hex", default=None,
-              help="応答の CAN ID (hex)。省略時は --id が 18DA/18DB 形式なら自動で決定")
+              help="応答の CAN ID (hex)。--id が 18DA/18DB 形式か 7E0〜7E7 / 7DF なら省略可")
 @click.option("--timeout", "timeout_s", type=float, default=2.0, show_default=True,
               help="応答待ちタイムアウト [s]")
 @click.argument("data_hex", nargs=-1, required=True)
@@ -383,7 +358,7 @@ def send_uds(
 
     DATA: UDS ペイロードバイト列 (hex, 例: 22 F1 90)
     """
-    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
     can_id = int(can_id_hex, 16)
     response_id = int(response_id_hex, 16) if response_id_hex is not None else None
     if response_filter(can_id, response_id) is None:
@@ -394,29 +369,38 @@ def send_uds(
         )
     data = bytes(int(b, 16) for b in data_hex)
     hex_str = " ".join(f"{b:02X}" for b in data)
+    extended = is_extended_id(can_id)
+    rows: list[TraceRow] = []
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
-            send_isotp(bus, can_id, data, response_id=response_id)
+            send_isotp(bus, can_id, data, response_id=response_id, is_extended=extended)
             click.echo(f"送信: {can_id:08X}  {hex_str}")
-            msg = recv_isotp_response(
-                bus, fc_can_id=can_id, timeout=timeout_s, response_id=response_id
-            )
+            while True:
+                msg = recv_isotp_response(
+                    bus, fc_can_id=can_id, timeout=timeout_s, response_id=response_id,
+                    is_extended=extended,
+                )
+                if msg is None:
+                    break
+                rows.append(build_payload_row(
+                    can_msg_to_frame(msg),
+                    enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939,
+                ))
+                if not is_response_pending(bytes(msg.data)):
+                    break
+                timeout_s = max(timeout_s, DEFAULT_PENDING_TIMEOUT)
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
 
+    if rows:
+        _print_trace(rows)
     if msg is None:
         click.echo(f"タイムアウト ({timeout_s}s): 応答なし", err=True)
-        return
-
-    row = build_payload_row(
-        can_msg_to_frame(msg), enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939
-    )
-    _print_trace([row])
 
 
 @send.command(name="j1939")
-@_send_bus_options
+@bus_options
 @click.option("--pgn", "pgn_hex", required=True, help="PGN (hex, 例: F004)")
 @click.option("--sa", "sa_hex", required=True, help="Source Address (hex, 例: F9)")
 @click.option("--da", "da_hex", required=True, help="Destination Address (hex, 例: DA)")
@@ -434,7 +418,7 @@ def send_j1939(
     data_hex: tuple[str, ...],
 ) -> None:
     """J1939 フレームを送信する (PGN/SA/DA から CAN ID を自動計算)。DATA: 送信バイト列 (hex)"""
-    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
     pgn = int(pgn_hex, 16)
     sa = int(sa_hex, 16)
     da = int(da_hex, 16)
@@ -457,7 +441,7 @@ def send_j1939(
 
 
 @send.command(name="list")
-@_send_bus_options
+@bus_options
 @click.option("--uds/--no-uds", "uds_flag", default=True, help="UDS デコード表示")
 @click.option("--j1939/--no-j1939", "j1939_flag", default=True, help="J1939 デコード表示")
 def send_list(
@@ -469,7 +453,7 @@ def send_list(
     j1939_flag: bool,
 ) -> None:
     """設定ファイルのメッセージ一覧から選択して送信する対話モード。"""
-    cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
 
     if not cfg.messages:
         click.echo("メッセージが設定されていません。--config でYAMLファイルを指定してください。",
