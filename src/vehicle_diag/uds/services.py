@@ -22,6 +22,8 @@ from vehicle_diag.uds.definitions import (
 )
 
 ALL_DTC_GROUPS = 0xFFFFFF
+SESSION_TYPES = {"default": 0x01, "programming": 0x02, "extended": 0x03}
+ROUTINE_TYPES = {"start": 0x01, "stop": 0x02, "result": 0x03}
 RESET_TYPES = {"hard": 0x01, "key-off-on": 0x02, "soft": 0x03}
 DTC_BY_STATUS_MASK = 0x02
 SUPPORTED_DTC = 0x0A

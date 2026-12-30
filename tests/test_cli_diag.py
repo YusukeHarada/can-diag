@@ -31,6 +31,9 @@ def diag(port: int, *args: str) -> Result:
     ("args", "expected"),
     [
         ("session 03", "P2=25ms  P2*=5000ms"),
+        ("session extended", "[OK]  DiagnosticSessionControl 0x03"),
+        ("routine Start 0201", "RoutineControl subFn=0x01"),
+        ("rdbi F190 F18C", 'DID=0xF18C  Data=53 4E 2D 45 43 55 2D 30 30 34 32  "SN-ECU-0042"'),
         ("reset hard", "[OK]  ECUReset hard"),
         ("reset key-off-on", "[OK]"),
         ("clear-dtc", "group=0xFFFFFF"),
@@ -170,3 +173,30 @@ def test_broken_did_file(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["diag", "--config", str(config), "rdbi", "F190"])
     assert result.exit_code == 1
     assert "none.yaml" in result.output
+
+
+@pytest.mark.parametrize("args", [("session", "extend"), ("routine", "begin", "0201")])
+def test_unknown_name_is_rejected(args: tuple[str, ...]) -> None:
+    result = diag(1, *args)
+    assert result.exit_code == 1
+    assert "16進数で指定してください" in result.output
+
+
+def test_rdbi_continues_after_failures(sim: DoIPSimulator) -> None:
+    negative = diag(sim.port, "rdbi", "9999", "F405")
+    assert negative.exit_code == 2
+    assert "[NRC]" in negative.output
+    assert "DID=0xF405  Data=5A" in negative.output
+
+    answer = sim.ecu.handle
+    with patch.object(sim.ecu, "handle", lambda p: b"" if p[2] == 0x90 else answer(p)):
+        failed = diag(sim.port, "--timeout", "0.3", "rdbi", "F190", "9999", "F405")
+    assert failed.exit_code == 1
+    assert "[ERROR] ReadDataByIdentifier DID=0xF190" in failed.output
+    assert "DID=0xF405  Data=5A" in failed.output
+
+
+def test_negative_response_to_write(sim: DoIPSimulator) -> None:
+    result = diag(sim.port, "wdbi", "9999", "--data", "00")
+    assert result.exit_code == 2
+    assert "[NRC]" in result.output

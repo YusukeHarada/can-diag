@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -31,11 +30,18 @@ from vehicle_diag.transport.doip import (
     DEFAULT_TARGET_ADDRESS,
     DoIPTransport,
 )
-from vehicle_diag.uds.batch import OUTPUT_FIELDS, BatchResult, read_requests, run_batch
+from vehicle_diag.uds.batch import (
+    Status,
+    check_output,
+    read_requests,
+    result_writer,
+    run_batch,
+    summarize,
+)
 from vehicle_diag.uds.did import DidTable, load_did_file
 from vehicle_diag.uds.log import UdsLogger
 from vehicle_diag.uds.service import DEFAULT_TIMEOUT, DiagnosticService
-from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
+from vehicle_diag.uds.services import RESET_TYPES, ROUTINE_TYPES, SESSION_TYPES, ServiceResult
 
 EXIT_ERROR = 1  # 接続エラー・タイムアウト・値の誤り
 EXIT_NEGATIVE_RESPONSE = 2  # ECU が否定応答を返した
@@ -59,6 +65,20 @@ def hex_bytes(value: str) -> bytes:
         return bytes.fromhex(value)
     except ValueError:
         raise _BadValue(f"16進数のバイト列で指定してください: {value}") from None
+
+
+def _named_int(names: dict[str, int]) -> Callable[[str], int]:
+    """名前か 16 進数で指定する値。"""
+
+    def convert(value: str) -> int:
+        if value.lower() in names:
+            return names[value.lower()]
+        try:
+            return int(value, 16)
+        except ValueError:
+            raise _BadValue(f"{' / '.join(names)} か 16進数で指定してください: {value}") from None
+
+    return convert
 
 
 @dataclass
@@ -89,10 +109,14 @@ class _Connection:
         """接続して call を実行し、結果を表示する。"""
         with self.connect(label) as service:
             result = call(service)
-        if result.nrc is not None:
-            click.echo(f"[NRC] {label}  {result.describe()}")
+        _echo_result(label, result)
+        if not result.success:
             sys.exit(EXIT_NEGATIVE_RESPONSE)
-        click.echo(f"[OK]  {label}  {result.describe()}".rstrip())
+
+
+def _echo_result(label: str, result: ServiceResult) -> None:
+    mark = "[OK] " if result.success else "[NRC]"
+    click.echo(f"{mark} {label}  {result.describe()}".rstrip())
 
 
 @click.group()
@@ -182,10 +206,13 @@ def diag(
 
 
 @diag.command()
-@click.argument("session_type", type=hex_int)
+@click.argument("session_type", type=_named_int(SESSION_TYPES))
 @click.pass_obj
 def session(conn: _Connection, session_type: int) -> None:
-    """0x10 セッション切り替え。例: session 03"""
+    """0x10 セッション切り替え。例: session extended（または session 03）
+
+    名前: default=01 programming=02 extended=03
+    """
     label = f"DiagnosticSessionControl 0x{session_type:02X}"
     conn.run(label, lambda svc: svc.change_session(session_type))
 
@@ -222,12 +249,29 @@ def read_dtc(conn: _Connection, subfn: str, mask: int) -> None:
 
 
 @diag.command()
-@click.argument("did", type=hex_int)
+@click.argument("dids", type=hex_int, nargs=-1, required=True)
 @click.pass_obj
-def rdbi(conn: _Connection, did: int) -> None:
-    """0x22 DID 読み出し。例: rdbi F190"""
-    label = f"ReadDataByIdentifier DID=0x{did:04X}"
-    conn.run(label, lambda svc: svc.read_data(did))
+def rdbi(conn: _Connection, dids: tuple[int, ...]) -> None:
+    """0x22 DID 読み出し。例: rdbi F190 F18C
+
+    複数の DID は 1 つずつ順に読む。否定応答や応答なしがあっても、残りを読む。
+    """
+    negative = failed = False
+    with conn.connect("ReadDataByIdentifier " + " ".join(f"{d:04X}" for d in dids)) as service:
+        for did in dids:
+            label = f"ReadDataByIdentifier DID=0x{did:04X}"
+            try:
+                result = service.read_data(did)
+            except (TimeoutError, ValueError) as exc:
+                click.echo(f"[ERROR] {label}: {explain(exc)}", err=True)
+                failed = True
+                continue
+            _echo_result(label, result)
+            negative |= not result.success
+    if failed:
+        sys.exit(EXIT_ERROR)
+    if negative:
+        sys.exit(EXIT_NEGATIVE_RESPONSE)
 
 
 @diag.command()
@@ -241,13 +285,16 @@ def wdbi(conn: _Connection, did: int, data: bytes) -> None:
 
 
 @diag.command()
-@click.argument("subfn", type=hex_int)
+@click.argument("subfn", type=_named_int(ROUTINE_TYPES))
 @click.argument("routine_id", type=hex_int)
 @click.option("--option", "option_record", type=hex_bytes, default="",
               help="routineControlOptionRecord (hex)")
 @click.pass_obj
 def routine(conn: _Connection, subfn: int, routine_id: int, option_record: bytes) -> None:
-    """0x31 ルーチン制御。SUBFN: 01=開始 02=停止 03=結果取得。例: routine 01 0201"""
+    """0x31 ルーチン制御。例: routine start 0201（または routine 01 0201）
+
+    SUBFN: start=01 開始  stop=02 停止  result=03 結果取得
+    """
     label = f"RoutineControl subFn=0x{subfn:02X} ID=0x{routine_id:04X}"
     conn.run(label, lambda svc: svc.routine_control(subfn, routine_id, option_record))
 
@@ -286,8 +333,7 @@ def batch(
     label = f"batch {input_csv.name}"
     try:
         requests = read_requests(input_csv, check=not skip_check)
-        if output is not None and output.resolve() == input_csv.resolve():
-            raise ValueError("--output に入力と同じファイルは指定できません")
+        check_output(output, input_csv)
     except (OSError, ValueError) as exc:
         click.echo(f"[ERROR] {label}: {exc}", err=True)
         sys.exit(EXIT_ERROR)
@@ -297,53 +343,20 @@ def batch(
         click.echo(f"[OK]  {label}  件数={len(requests)}（送信していません）")
         return
 
-    counts: Counter[str] = Counter()
+    counts: Counter[Status] = Counter()
     with conn.connect(label) as service:
         results = run_batch(service, requests, stop_on_error=stop_on_error)
-        with _result_csv(output) as write:
+        with result_writer(output) as write:
             for result in results:
-                _echo_batch_result(result)
+                click.echo(result.describe())
                 counts[result.status] += 1
                 write(result)
 
-    succeeded = counts["positive"] + counts["suppressed"]
-    click.echo(
-        f"成功={succeeded}  否定応答={counts['negative']}  エラー={counts['error']}  "
-        f"未実行={len(requests) - counts.total()}"
-    )
+    click.echo(summarize(counts, len(requests)))
     if counts["error"]:
         sys.exit(EXIT_ERROR)
     if counts["negative"]:
         sys.exit(EXIT_NEGATIVE_RESPONSE)
-
-
-@contextmanager
-def _result_csv(path: Path | None) -> Iterator[Callable[[BatchResult], None]]:
-    """結果を 1 件ずつ CSV に書く関数を返す。path が None なら何も書かない。"""
-    if path is None:
-        yield lambda _result: None
-        return
-    with path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, OUTPUT_FIELDS)
-        writer.writeheader()
-
-        def write(result: BatchResult) -> None:
-            writer.writerow(result.to_row())
-            f.flush()  # 途中で止まっても、そこまでの結果を残す
-
-        yield write
-
-
-def _echo_batch_result(result: BatchResult) -> None:
-    detail = {
-        "positive": f"{result.response.hex(' ').upper()}  {result.message}".rstrip(),
-        "negative": f"NRC=0x{result.nrc or 0:02X} ({result.message})",
-        "suppressed": "(応答抑制)",
-        "error": result.message,
-    }[result.status]
-    mark = {"negative": "[NRC]", "error": "[ERROR]"}.get(result.status, "[OK]")
-    request = result.request
-    click.echo(f"{mark:<7} {request.line:>4}  {request.payload.hex(' ').upper()}  ->  {detail}")
 
 
 @click.command()

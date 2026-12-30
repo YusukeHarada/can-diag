@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -255,3 +256,63 @@ def test_vector_serial(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> N
     window._start_btn.click()
     wait_for(window._start_btn.isEnabled)
     assert calls == [{"serial": 12345}]
+
+
+def connect_doip(w: MainWindow, sim: DoIPSimulator) -> None:
+    tab = w._diag_tab
+    tab._kind.setCurrentIndex(1)
+    tab._port.setValue(sim.port)
+    tab._connect_btn.click()
+    wait_for(tab._run_btn.isEnabled)
+
+
+def test_batch(window: MainWindow, doip_ecu: DoIPSimulator, tmp_path: Path) -> None:
+    connect_doip(window, doip_ecu)
+    tab = window._diag_tab
+    assert "CSV ファイルを指定" in run_service(window, "CSV")
+    source, output = tmp_path / "in.csv", tmp_path / "out.csv"
+    tab._batch_input.setText(str(source))
+    assert "in.csv" in run_service(window, "CSV")
+
+    source.write_text("service_id,did,payload_hex\n10,,00\n", encoding="utf-8")
+    assert "2 行目" in run_service(window, "CSV")
+    source.write_text(
+        "service_id,did,payload_hex\n22,F190,\n22,9999,\n3E,,80\n", encoding="utf-8"
+    )
+    tab._batch_output.setText(str(source))
+    assert "入力と同じファイル" in run_service(window, "CSV")
+
+    tab._batch_output.setText(str(output))
+    log = run_service(window, "CSV")
+    assert "SIMVIN00000000001" in log
+    assert "成功=2  否定応答=1  エラー=0  未実行=0" in log
+    assert len(output.read_text(encoding="utf-8").splitlines()) == 4
+    tab._batch_stop.setChecked(True)
+    assert "成功=1  否定応答=1  エラー=0  未実行=1" in run_service(window, "CSV")
+    assert not tab._cancel_btn.isEnabled()
+
+
+def test_batch_cancel_and_disconnect(
+    window: MainWindow, doip_ecu: DoIPSimulator, tmp_path: Path
+) -> None:
+    source = tmp_path / "in.csv"
+    source.write_text("service_id,did,payload_hex\n" + "3E,,80\n" * 50, encoding="utf-8")
+    connect_doip(window, doip_ecu)
+    tab = window._diag_tab
+    tab._batch_input.setText(str(source))
+    tab._service_combo.setCurrentText("CSV 一括実行")
+    tab._run_btn.click()
+    assert tab._cancel_btn.isEnabled()
+    assert not tab._run_btn.isEnabled()
+    wait_for(lambda: "(応答抑制)" in tab._log_view.toPlainText())
+    tab._cancel_btn.click()
+    wait_for(tab._run_btn.isEnabled)
+    log = tab._log_view.toPlainText()
+    assert "未実行=" in log
+    assert "未実行=0" not in log
+
+    source.write_text("service_id,did,payload_hex\n22,F190,\n22,F190,\n", encoding="utf-8")
+    with patch.object(tab._service, "request", side_effect=ConnectionError("切断")):
+        tab._run_btn.click()
+        wait_for(lambda: tab._status.text() == "未接続")
+    assert "未実行=1" in tab._log_view.toPlainText()

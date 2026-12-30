@@ -323,3 +323,16 @@ def test_frame_filter_direction_none_passes_all() -> None:
     filt = FrameFilter(direction=None)
     assert filt.match(rx_frame) is True
     assert filt.match(tx_frame) is True
+
+
+def test_describe_puts_uds_before_j1939() -> None:
+    frames = [
+        _make_frame(0.0, 0x18DADAF9, bytes.fromhex("0322F190")),
+        _make_frame(0.1, 0x0CF00400, bytes(8)),
+        _make_frame(0.2, 0x123, bytes.fromhex("0322F190"), is_extended=False),
+    ]
+    both, j1939, uds = (row.describe() for row in build_trace_rows(frames))
+    assert both.startswith(">> ReadDataByIdentifier")
+    assert both.endswith("|  PGN=0xDA00  SA=0xF9  DA=0xDA  Priority=6")
+    assert j1939 == "PGN=0xF004  SA=0x00  DA=FF (broadcast)  Priority=3"
+    assert "|" not in uds

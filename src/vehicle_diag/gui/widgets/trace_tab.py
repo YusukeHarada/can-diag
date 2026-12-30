@@ -100,17 +100,11 @@ class TraceTab(QWidget):
         row_idx = self._table.rowCount()
         self._table.insertRow(row_idx)
 
-        decode_text = ""
-        if row.j1939 is not None:
-            decode_text = str(row.j1939)
-        if row.uds is not None:
-            uds_str = row.uds.summary()
-            decode_text = f"{decode_text}  {uds_str}".strip() if decode_text else uds_str
         items = [
             QTableWidgetItem(f"{row.timestamp:.6f}"),
             QTableWidgetItem(str(row.direction)),
             QTableWidgetItem(f"{row.can_id:08X}"),
-            QTableWidgetItem(decode_text),
+            QTableWidgetItem(row.describe()),
         ]
 
         if frame.is_error:
