@@ -46,7 +46,7 @@ def test_candump_write_extended_frame() -> None:
     line = fp.getvalue()
     assert line.startswith("(0.000100)")
     assert "vcan0" in line
-    assert "18DADAF9X" in line
+    assert "18DADAF9#" in line
     assert "021001" in line
 
 
@@ -225,7 +225,7 @@ def test_open_log_writer_log(tmp_path: Path) -> None:
     with open_log_writer(path) as writer:
         writer.write(_frame())
     content = path.read_text()
-    assert "18DADAF9X" in content
+    assert "18DADAF9#" in content
 
 
 def test_open_log_writer_asc(tmp_path: Path) -> None:

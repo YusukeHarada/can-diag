@@ -2,28 +2,28 @@
 
 車載ネットワークの解析・診断ツール。CAN ログの解析と送受信、CAN / Ethernet (DoIP) での ECU 診断を、CLI と GUI で行えます。
 
-> 旧名称は `can-diag` です。コマンド名・パッケージ名（`vehicle_diag`）とも変更しました。設定ファイルの形式は変わらないため、既存の YAML は `--config` でそのまま使えます。
+CAN のハードウェアや実 ECU がなくても、付属のサンプルとシミュレータで試せます。
 
-## 対応範囲
+## 何ができるか
 
-| | CAN | Ethernet (DoIP) |
-|---|---|---|
-| ECU 診断（サービス別のコマンド） | `diag --id` | `diag --ip` |
-| 任意の UDS リクエストの送信 | `send uds` / `diag batch` | `diag batch` |
-| ECU シミュレータ | `simulate --id` | `simulate` |
-| 受信・ログ解析・リプレイ | 対応 | 未対応 |
-| J1939 | 対応 | — |
-| GUI | 対応 | 診断のみ |
+| やりたいこと | 使うもの |
+|---|---|
+| ECU の情報を読む、DTC を読む・消す | [`diag`](#vehicle-diag-diag--ecu-診断) または [GUI](#gui--vehicle-diag-gui) の診断タブ |
+| 複数の診断要求をまとめて実行する | [`diag batch`](#diag-batch--csv-での一括実行) |
+| CAN の通信を見る・記録する | [`live`](#vehicle-diag-live--リアルタイム受信) または GUI の Trace タブ |
+| 記録した CAN ログを調べる | [`analyze`](#vehicle-diag-analyze--オフラインログ解析) または GUI のログ解析タブ |
+| 記録した CAN ログを流し直す | [`replay`](#vehicle-diag-replay--ログリプレイ) |
+| CAN フレームを自由に送る | [`send`](#vehicle-diag-send-raw--生フレーム送信) または GUI の送信タブ |
+| 実 ECU なしで診断を試す | [`simulate`](#vehicle-diag-simulate--ecu-シミュレータ) |
 
-[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能は、このリポジトリに統合しました。
-
----
+診断は CAN と Ethernet (DoIP) の両方に対応しています。それ以外の機能は CAN 専用です。
 
 ## 目次
 
-- [特徴](#特徴)
 - [インストール](#インストール)
-- [クイックスタート](#クイックスタートハードウェア不要)
+- [まず試す（ハードウェア不要）](#まず試すハードウェア不要)
+- [実際の ECU につなぐ](#実際の-ecu-につなぐ)
+- [困ったときは](#困ったときは)
 - [GUI](#gui--vehicle-diag-gui)
 - [コマンドリファレンス](#コマンドリファレンス)
   - [analyze — オフラインログ解析](#vehicle-diag-analyze--オフラインログ解析)
@@ -36,31 +36,8 @@
   - [diag — ECU 診断](#vehicle-diag-diag--ecu-診断)
   - [simulate — ECU シミュレータ](#vehicle-diag-simulate--ecu-シミュレータ)
 - [設定ファイル](#設定ファイルyaml)
-- [ハードウェア接続](#ハードウェア接続)
-- [CAN ログの保存](#can-ログの保存)
 - [開発](#開発)
 - [ライセンス](#ライセンス)
-
----
-
-## 特徴
-
-| 機能 | 説明 |
-|------|------|
-| **オフラインログ解析** | candump / Vector ASC / BLF / CSV を読み込み、UDS/J1939 を自動デコード |
-| **ISO-TP 再組立て** | FF/CF/FC フレームを自動検出・再組立て |
-| **UDS デコード** | SID・DID・NRC を人間可読テキストで表示 |
-| **J1939 デコード** | 29-bit 拡張フレームから PGN / SA / DA を自動解析 |
-| **統計・HTML レポート** | バスロード・フレーム周期・エラー数を集計し HTML ファイルに出力 |
-| **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示。ログ自動保存対応 |
-| **ECU 診断 (CAN / DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス。CSV での一括実行 |
-| **ECU シミュレータ** | 実 ECU なしで診断を試せる |
-| **フレーム送信** | 生フレーム / UDS(ISO-TP) / J1939 の送信 |
-| **ログリプレイ** | ログファイルを時刻順に再生して送信 |
-| **対話型送信** | メッセージ一覧から選択・周期送信 |
-| **GUI** | PySide6 製のデスクトップ GUI（オプション） |
-| **CLI / CI 対応** | GUI なしでも全 CLI 機能を利用可能。CI パイプラインでそのまま使用可 |
-| **クロスプラットフォーム** | macOS / Windows / Linux 対応 |
 
 ---
 
@@ -72,40 +49,141 @@ Python 3.11 以上が必要です。PyPI には公開していないため、リ
 git clone https://github.com/YusukeHarada/vehicle-diag.git
 cd vehicle-diag
 
-pip install .              # CLI のみ（CAN・DoIP の全コマンド）
-pip install ".[gui]"       # GUI も使う場合
-pip install ".[pcan]"      # PEAK PCAN-USB を使う場合
-pip install ".[kvaser]"    # Kvaser を使う場合
-pip install ".[multicast]" # ハードウェアなしで CAN 診断を試す場合
-pip install ".[gui,pcan]"  # 組み合わせ
+python -m venv .venv              # 専用の環境を作る
+source .venv/bin/activate         # macOS / Linux
+.venv\Scripts\activate            # Windows（上の行の代わりに実行）
+
+pip install ".[gui]"              # GUI とすべてのコマンド
+vehicle-diag --version            # 確認
 ```
 
-`can-diag` を入れていた環境では、先に `pip uninstall can-diag` を実行してください。
+新しいターミナルを開いたら、毎回 `activate` の行を実行してください。
+
+使うものに応じて `[ ]` の中を変えます（例: `".[gui,pcan]"`）。GUI が不要なら `pip install .` だけで構いません。
+
+| 指定 | 用途 |
+|------|------|
+| `gui` | GUI |
+| `pcan` | PEAK PCAN-USB |
+| `kvaser` | Kvaser |
+| `multicast` | ハードウェアなしで CAN 通信を試す |
+
+更新するときは、`git pull` のあとに同じ `pip install` をもう一度実行します。
 
 ---
 
-## クイックスタート（ハードウェア不要）
+## まず試す（ハードウェア不要）
 
-`examples/` にサンプルファイルが付属しています。仮想インターフェース（`virtual`）を使えば CAN HW なしで全機能を試せます。
+### 1. ECU を診断する
+
+ターミナルを 2 つ使います。1 つ目でシミュレータを起動し、そのままにしておきます。
 
 ```bash
-# 1. サンプルログを解析（UDS/J1939 デコード + 統計表示）
-vehicle-diag analyze examples/sample.asc
-
-# 2. サンプルログをリプレイ（仮想バスに送信）
-vehicle-diag replay examples/sample.asc --interface virtual
-
-# 3. 設定ファイルをコピーしてリアルタイム受信
-cp examples/vehicle-diag.yaml vehicle-diag.yaml
-vehicle-diag live --config vehicle-diag.yaml
-
-# 4. Ethernet (DoIP) の ECU 診断を試す（別のターミナルで simulate を起動しておく）
 vehicle-diag simulate
-vehicle-diag diag --ip 127.0.0.1 rdbi F190
+```
 
-# 5. GUI を起動（pip install ".[gui]" が必要）
+2 つ目で、ECU から VIN（車両識別番号）を読みます。
+
+```bash
+vehicle-diag diag --ip 127.0.0.1 rdbi F190
+```
+
+次のように表示されれば成功です。`Data=` の後が読み出した値（16 進数）です。
+
+```
+[OK]  ReadDataByIdentifier DID=0xF190  Data=53 49 4D 56 49 4E 30 30 30 30 30 30 30 30 30 30 31
+```
+
+シミュレータは Ctrl+C で止めます。
+
+### 2. 同じことを GUI でする
+
+`simulate` を起動したまま、2 つ目のターミナルで GUI を開きます。
+
+```bash
 vehicle-diag gui
 ```
+
+「診断」タブで接続方式を **Ethernet (DoIP)** にし、**接続** → **実行** の順にクリックします。
+
+### 3. CAN ログを解析する
+
+```bash
+vehicle-diag analyze examples/sample.asc
+```
+
+### 4. CAN の受信表示を試す
+
+`pip install ".[multicast]"` が必要です。1 つ目のターミナルで受信を始めます。
+
+```bash
+vehicle-diag live --interface udp_multicast --channel 239.74.163.2
+```
+
+2 つ目でサンプルのログを流すと、1 つ目に表示されます。
+
+```bash
+vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.74.163.2
+```
+
+> CAN のコマンドで `--interface` を省略すると `virtual`（仮想バス）になります。`virtual` は 1 つのプロセスの中でしか通信できないため、送っても他のターミナルや ECU には届きません。
+
+---
+
+## 実際の ECU につなぐ
+
+> **注意:** 送信系のコマンド（`send`、`replay`、`diag` の書き込み・リセット・DTC 消去・ルーチン）は ECU の動作や記録を変えることがあります。走行中の車両では使わず、最初は読み出しだけで確認してください。
+
+### CAN
+
+1. ドライバを入れ、`--interface` と `--channel` を確認する
+
+   | ハードウェア | `--interface` | `--channel` の例 | 必要なもの |
+   |------------|--------------|-----------------|-----------|
+   | PEAK PCAN-USB | `pcan` | `PCAN_USBBUS1` | PCAN ドライバ、`pip install ".[pcan]"` |
+   | Kvaser | `kvaser` | `0` | Kvaser ドライバ、`pip install ".[kvaser]"` |
+   | SocketCAN（Linux） | `socketcan` | `can0` | `sudo ip link set can0 up type can bitrate 500000` |
+
+2. 受信だけで、接続と通信速度が正しいことを確かめる（フレームが流れれば正常）
+
+   ```bash
+   vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+   ```
+
+3. VIN を読む。`--id` には ECU のリクエスト CAN ID を指定する
+
+   ```bash
+   vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --bitrate 500000 --id 7E0 rdbi F190
+   ```
+
+毎回同じ接続先を使う場合は、[設定ファイル](#設定ファイルyaml)に書いておけます。
+
+### Ethernet (DoIP)
+
+ECU の IP アドレスと論理アドレスを指定します。
+
+```bash
+vehicle-diag diag --ip 192.168.0.10 --target-address 1000 rdbi F190
+```
+
+CAN ID や論理アドレスなど、事前に調べる項目は [UDS 通信仕様 記入シート](docs/uds-spec-sheet.md)にまとめています。
+
+---
+
+## 困ったときは
+
+| 表示・症状 | 確認すること |
+|-----------|-------------|
+| `応答がありません` / `タイムアウト` | `--interface` の指定漏れ（省略すると `virtual`）、通信速度、CAN ID、ECU の電源。`live` でフレームが見えるかを先に確かめる |
+| `Connection refused` | IP アドレスとポート。シミュレータの場合は起動しているか |
+| `Diagnostic request rejected ... code: 3` | ECU の論理アドレス（`--target-address`）が違う |
+| `[NRC] ... requestOutOfRange` | 通信は正常。その DID やルーチンに ECU が対応していない |
+| `[NRC] ... InActiveSession` | 今のセッションでは使えない。`diag batch` か GUI で、セッションを切り替えてから続けて実行する |
+| `[NRC] ... securityAccessDenied` | セキュリティ解除（0x27）が必要。このツールは未対応 |
+| `pcanbasic library not found` | PCAN ドライバが入っていない |
+| `msgpack not installed` | `pip install ".[multicast]"` を実行する |
+| `Address already in use`（`simulate`） | 別のシミュレータが動いている。止めるか `--port` で別の番号にする |
+| `No such option '--ip'` | `--ip` などの接続先は `diag` の直後に書く（`diag --ip ... rdbi F190`） |
 
 ---
 
@@ -241,7 +319,7 @@ vehicle-diag live [OPTIONS]
 | オプション | 説明 |
 |-----------|------|
 | `--config PATH` | 設定ファイル（YAML） |
-| `--interface TEXT` | CAN インターフェース（`virtual` / `pcan` / `kvaser`） |
+| `--interface TEXT` | CAN インターフェース（`pcan` / `kvaser` / `socketcan` / `udp_multicast` / `virtual`） |
 | `--channel TEXT` | チャンネル（例: `0`, `PCAN_USBBUS1`） |
 | `--bitrate INTEGER` | ビットレート [bps] |
 | `--uds / --no-uds` | UDS デコード表示 |
@@ -278,9 +356,9 @@ vehicle-diag live --config vehicle-diag.yaml --filter-direction RX --log-file rx
 
 | 拡張子 | 形式 | 特徴 |
 |--------|------|------|
-| `.log` | candump | テキスト。`vehicle-diag replay` でそのまま再生可能 |
-| `.asc` | Vector ASC | テキスト。CANalyzer / CANoe と互換 |
-| `.jsonl` | JSON Lines | 構造化ログ。1行1フレームで JSON パース可能 |
+| `.asc` | Vector ASC | `analyze` / `replay` / GUI のログ解析で読める。CANalyzer / CANoe とも互換。迷ったらこれ |
+| `.log` | candump | `analyze` / `replay` / GUI のログ解析で読める。送信・受信の区別は残らない |
+| `.jsonl` | JSON Lines | 自作のプログラムで処理する場合用。`analyze` / `replay` では読めない |
 
 ---
 
@@ -654,13 +732,11 @@ vehicle-diag diag --interface udp_multicast --channel 239.74.163.2 --id 7E0 rdbi
 | ルーチン | `0201` / `FF00` |
 | DTC | `012345`（status 08）、`00ABCD`（status 09） |
 
-実際の ECU につなぐ前に決めること・調べることは、[UDS 通信仕様 記入シート](docs/uds-spec-sheet.md)にまとめています。
-
 ---
 
 ## 設定ファイル（YAML）
 
-`vehicle-diag live` / `replay` / `send` / `diag` / `simulate` の各コマンドは、YAML 設定ファイルに対応しています（GUI は未対応）。
+`vehicle-diag live` / `replay` / `send` / `diag` / `simulate` の各コマンドは、YAML 設定ファイルに対応しています（GUI と、`diag` の DoIP 接続先は未対応）。
 
 ```bash
 # サンプルをコピーして使う
@@ -669,11 +745,11 @@ cp examples/vehicle-diag.yaml vehicle-diag.yaml
 
 ```yaml
 # バス接続
-interface: virtual   # virtual / pcan / kvaser
+interface: virtual   # pcan / kvaser / socketcan など
 channel: 0
 bitrate: 500000
 
-# デコード設定（live / send list / GUI で使用）
+# デコード設定（live / replay / send list で使用）
 decode:
   uds: true
   j1939: true
@@ -684,7 +760,7 @@ filters:
   ids: []            # 例: [18DADAF9, 18DAF9DA]
   pgns: []           # 例: [FECA, F004]
 
-# 送信メッセージ定義（send list / GUI 送信タブ用）
+# 送信メッセージ定義（send list 用）
 messages:
   - name: TesterPresent
     can_id: 0x18DADAF9
@@ -705,43 +781,6 @@ vehicle-diag live --config vehicle-diag.yaml --interface pcan --bitrate 250000
 ```
 
 詳細なコメント付きサンプルは [`examples/vehicle-diag.yaml`](examples/vehicle-diag.yaml) を参照してください。
-
----
-
-## ハードウェア接続
-
-| ハードウェア | interface 値 | 追加手順 |
-|------------|-------------|---------|
-| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install ".[pcan]"` |
-| Kvaser | `kvaser` | Kvaser ドライバ + `pip install ".[kvaser]"` |
-| 仮想バス（テスト用） | `virtual` | 追加手順なし |
-
-実機接続後は `interface` を変更するだけでコードの変更は不要です:
-
-```bash
-# 開発時（仮想バス）
-vehicle-diag live --interface virtual
-
-# 実機接続時（PCAN）
-vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
-```
-
----
-
-## CAN ログの保存
-
-`vehicle-diag live` の `--log-file` オプションで受信ログをファイルに保存できます。保存したファイルは `vehicle-diag replay` / `vehicle-diag analyze` / GUI のログ解析タブでそのまま使えます。
-
-```bash
-# 受信しながら candump 形式で保存
-vehicle-diag live --config vehicle-diag.yaml --log-file trace.log
-
-# 保存したログを解析
-vehicle-diag analyze trace.log
-
-# 保存したログをリプレイ
-vehicle-diag replay trace.log --config vehicle-diag.yaml
-```
 
 ---
 

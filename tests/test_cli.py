@@ -431,7 +431,7 @@ def test_live_log_file_writes_frame(tmp_path: Path) -> None:
         )
 
     content = log_path.read_text()
-    assert "18DADAF9X" in content
+    assert "18DADAF9#" in content
 
 
 def test_live_log_file_asc(tmp_path: Path) -> None:
