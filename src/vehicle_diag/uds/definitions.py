@@ -70,7 +70,7 @@ SUBFUNCTION_SIDS = frozenset(
 )
 
 NEGATIVE_RESPONSE_SID = 0x7F
-_RESPONSE_BIT = 0x40
+RESPONSE_BIT = 0x40
 
 
 def is_request_sid(sid: int) -> bool:
@@ -79,9 +79,9 @@ def is_request_sid(sid: int) -> bool:
     応答 SID は「リクエスト SID + 0x40」でビット 6 が立つ。0x83〜0x87 のような
     0x80 以上のリクエストもあるため、大小比較では判定できない。
     """
-    return not sid & _RESPONSE_BIT
+    return not sid & RESPONSE_BIT
 
 
 def request_sid_of(sid: int) -> int:
     """リクエスト / 肯定応答の SID から、対応するリクエスト SID を返す。"""
-    return sid & ~_RESPONSE_BIT
+    return sid & ~RESPONSE_BIT
