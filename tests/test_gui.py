@@ -16,6 +16,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from vehicle_diag.bus import open_bus
+from vehicle_diag.devices import Device, NoDeviceError
 from vehicle_diag.gui.app import MainWindow
 from vehicle_diag.simulator import CanSimulator, DoIPSimulator
 
@@ -316,3 +317,47 @@ def test_batch_cancel_and_disconnect(
         tab._run_btn.click()
         wait_for(lambda: tab._status.text() == "未接続")
     assert "未実行=1" in tab._log_view.toPlainText()
+
+
+def test_choose_device(window: MainWindow) -> None:
+    found = [
+        Device("pcan", "PCAN_USBBUS1", name="PCAN-USB"),
+        Device("vector", "1", 12345, "VN1610 Channel 2"),
+    ]
+    with patch("vehicle_diag.gui.app.find_devices", return_value=(found, ["kvaser の警告"])):
+        window._device_btn.click()
+        assert not window._device_btn.isEnabled()
+        wait_for(window._device_btn.isEnabled)
+    pcan, vector = window._device_menu.actions()
+    assert vector.text() == "vector  1  VN1610 Channel 2  シリアル番号 12345"
+    vector.trigger()
+    assert window._iface_combo.currentText() == "vector"
+    assert window._channel_edit.text() == "1"
+    assert window._serial_edit.text() == "12345"
+    pcan.trigger()
+    assert window._channel_edit.text() == "PCAN_USBBUS1"
+    window._device_menu.hide()
+
+    error = NoDeviceError("見つかりません")
+    with patch("vehicle_diag.gui.app.find_devices", side_effect=error):
+        window._device_btn.click()
+        wait_for(window._device_btn.isEnabled)
+    assert window.dialogs == ["kvaser の警告", "見つかりません"]
+
+
+def test_device_button_while_connected(window: MainWindow) -> None:
+    release = threading.Event()
+
+    def find() -> tuple[list[Device], list[str]]:
+        release.wait(5)
+        return [Device("pcan", "PCAN_USBBUS1")], []
+
+    with patch("vehicle_diag.gui.app.find_devices", find):
+        window._device_btn.click()
+        start_can(window)
+        release.set()
+        wait_for(lambda: not window._device_search.busy)
+    assert not window._device_btn.isEnabled()
+    assert not window._device_menu.actions()  # 接続中は選ばせない
+    window._stop_btn.click()
+    wait_for(window._device_btn.isEnabled)

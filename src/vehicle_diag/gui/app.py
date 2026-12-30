@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -21,13 +22,14 @@ from PySide6.QtWidgets import (
 
 from vehicle_diag import __version__
 from vehicle_diag.bus import VectorOptions
+from vehicle_diag.devices import Device, find_devices
 from vehicle_diag.gui import remember
 from vehicle_diag.gui.widgets.analyze_tab import AnalyzeTab
 from vehicle_diag.gui.widgets.diag_tab import DiagTab
 from vehicle_diag.gui.widgets.send_tab import SendTab
 from vehicle_diag.gui.widgets.stats_tab import StatsTab
 from vehicle_diag.gui.widgets.trace_tab import TraceTab
-from vehicle_diag.gui.worker import BusWorker
+from vehicle_diag.gui.worker import BusWorker, TaskRunner
 from vehicle_diag.model import CanFrame
 from vehicle_diag.shared_bus import SharedBus
 
@@ -40,6 +42,7 @@ class MainWindow(QMainWindow):
         """settings: 前回の入力の保存先。省略時は OS ごとの標準の場所。"""
         super().__init__()
         self._worker: BusWorker | None = None
+        self._device_search = TaskRunner(self)
         self.setWindowTitle(f"vehicle-diag  v{__version__}")
         self.resize(1100, 700)
         self._setup_toolbar()
@@ -76,6 +79,11 @@ class MainWindow(QMainWindow):
         self._channel_edit = QLineEdit("0")
         self._channel_edit.setMaximumWidth(120)
         tb.addWidget(self._channel_edit)
+        self._device_btn = QPushButton("機器を選ぶ")
+        self._device_btn.setToolTip("つながっている CAN 機器を探し、選んだ機器の値を入力します")
+        self._device_btn.clicked.connect(self._on_find_devices)
+        self._device_menu = QMenu(self)
+        tb.addWidget(self._device_btn)
 
         tb.addSeparator()
         tb.addWidget(QLabel("bitrate:"))
@@ -136,6 +144,42 @@ class MainWindow(QMainWindow):
     # Connection control
     # ------------------------------------------------------------------
 
+    def _on_find_devices(self) -> None:
+        self._device_btn.setEnabled(False)
+        self._device_btn.setText("検索中...")
+        self._device_search.run(
+            find_devices, self._on_devices_found, self._on_device_search_error
+        )
+
+    def _finish_device_search(self) -> None:
+        self._device_btn.setText("機器を選ぶ")
+        self._device_btn.setEnabled(self._worker is None)
+
+    def _on_device_search_error(self, exc: Exception) -> None:
+        self._finish_device_search()
+        QMessageBox.warning(self, "機器の検索", str(exc))
+
+    def _on_devices_found(self, result: object) -> None:
+        assert isinstance(result, tuple)
+        devices, warnings = result
+        self._finish_device_search()
+        if self._worker is not None:  # 検索中に接続した
+            return
+        if warnings:
+            QMessageBox.warning(self, "機器の検索", "\n".join(warnings))
+        self._device_menu.clear()
+        for device in devices:
+            self._device_menu.addAction(
+                device.describe(), lambda device=device: self._use_device(device)
+            )
+        self._device_menu.popup(self._device_btn.mapToGlobal(self._device_btn.rect().bottomLeft()))
+
+    def _use_device(self, device: Device) -> None:
+        self._iface_combo.setCurrentText(device.interface)
+        self._channel_edit.setText(device.channel)
+        if device.interface == "vector":
+            self._serial_edit.setText("" if device.serial is None else str(device.serial))
+
     def _on_start(self) -> None:
         interface = self._iface_combo.currentText().strip()
         channel_text = self._channel_edit.text().strip()
@@ -170,6 +214,7 @@ class MainWindow(QMainWindow):
 
         self._start_btn.setEnabled(False)
         self._stop_btn.setEnabled(True)
+        self._device_btn.setEnabled(False)
         self._iface_combo.setEnabled(False)
         self._channel_edit.setEnabled(False)
         self._bitrate_spin.setEnabled(False)
@@ -197,6 +242,7 @@ class MainWindow(QMainWindow):
         self._start_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._iface_combo.setEnabled(True)
+        self._device_btn.setEnabled(not self._device_search.busy)
         self._channel_edit.setEnabled(True)
         self._bitrate_spin.setEnabled(True)
         self._serial_edit.setEnabled(True)

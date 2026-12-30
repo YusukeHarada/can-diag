@@ -74,7 +74,8 @@ def capture_can(window: MainWindow, bus: can.BusABC) -> None:
     trace = window._trace_tab
     window._tabs.setCurrentWidget(trace)
     wait_for(lambda: trace._table.rowCount() >= 8)
-    save(window, "gui-trace.png", window._iface_combo, window._start_btn, window._stop_btn)
+    save(window, "gui-trace.png", window._device_btn, window._bitrate_spin,
+         window._start_btn, window._stop_btn)
     window._stop_btn.click()
     wait_for(window._start_btn.isEnabled)
 

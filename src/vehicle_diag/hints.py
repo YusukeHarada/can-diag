@@ -27,7 +27,7 @@ _BY_TEXT = [
      "シリアル番号（--serial）を指定すれば、割り当ては不要です"),
     (r"with serial \d+|XL_ERR_HW_NOT_PRESENT",
      "Vector の機器が見つかりません。USB の接続、シリアル番号、"
-     "channel（CAN 1 は 0、CAN 2 は 1）を確認してください"),
+     "channel（CAN 1 は 0、CAN 2 は 1）を、vehicle-diag devices で確認してください"),
     (r"Vector interface is only supported on Windows", "Vector の機器は Windows でだけ使えます"),
     (r"Vector API has not been loaded",
      "Vector のドライバと XL Driver Library をインストールしてください"),
@@ -59,7 +59,8 @@ _BY_ERRNO = {
         "別のシミュレータなどが同じポートを使っています。"
         "止めるか、--port で別の番号にしてください",
     errno.ENODEV:
-        "channel の名前と、その CAN インターフェースが有効になっているかを確認してください",
+        "channel の名前（vehicle-diag devices で表示）と、"
+        "その CAN インターフェースが有効になっているかを確認してください",
 }
 
 

@@ -27,6 +27,7 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 | `cli_diag.py` | `diag` / `simulate` コマンド |
 | `hints.py` | エラーに添える「確認:」の文面。CLI と GUI で共用 |
 | `yaml_input.py` | YAML の読み込みと書き間違いの確認。設定ファイルと DID 定義ファイルで共用 |
+| `devices.py` | つながっている CAN 機器の検索。CLI と GUI で共用 |
 | `cli_common.py` | CAN を使うコマンドに共通のオプション |
 | `uds/definitions.py` | SID・NRC・サブファンクション・最小長の定義。**他のモジュールで重複定義しない** |
 | `uds/services.py` | サービスごとのリクエスト生成と応答の解釈 |
