@@ -69,4 +69,4 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 
 ## 経緯
 
-can-diag を改名し、uds-client（DoIP 診断・GUI・シミュレータ）と uds-diag-tool-sub（CSV 一括実行・入力チェック）を統合したもの。旧リポジトリは開発を終了している。旧コマンドとの対応は README の「旧ツールからの移行」を参照。
+can-diag を改名し、uds-client（DoIP 診断・GUI・シミュレータ）と uds-diag-tool-sub（CSV 一括実行・入力チェック）を統合したもの。旧リポジトリは開発を終了している。
