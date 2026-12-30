@@ -63,7 +63,7 @@ def test_multi_frame_write_and_negative_response() -> None:
 def test_no_response_exits_1() -> None:
     result = invoke("--id", "7E0", "--timeout", "0.05", "rdbi", "F190")
     assert result.exit_code == 1
-    assert "応答がない" in result.output
+    assert "応答がありません" in result.output
 
 
 @pytest.mark.parametrize(

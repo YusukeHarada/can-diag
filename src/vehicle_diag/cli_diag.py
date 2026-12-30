@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 import sys
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -22,6 +25,7 @@ from vehicle_diag.transport.doip import (
     DEFAULT_TARGET_ADDRESS,
     DoIPTransport,
 )
+from vehicle_diag.uds.batch import OUTPUT_FIELDS, BatchResult, read_requests, run_batch
 from vehicle_diag.uds.log import UdsLogger
 from vehicle_diag.uds.service import DEFAULT_TIMEOUT, DiagnosticService
 from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
@@ -58,19 +62,25 @@ class _Connection:
     timeout: float
     log_file: Path | None
 
-    def run(self, label: str, call: Callable[[DiagnosticService], R]) -> R:
-        """接続して call を実行する。否定応答とエラーはここで表示して終了する。"""
+    @contextmanager
+    def connect(self, label: str) -> Iterator[DiagnosticService]:
+        """接続する。with の中で起きたエラーは、表示して終了する。"""
         logger: UdsLogger | None = None
         try:
             logger = UdsLogger(self.log_file) if self.log_file is not None else None
             with self.create_transport() as transport:
-                result = call(DiagnosticService(transport, logger=logger, timeout=self.timeout))
+                yield DiagnosticService(transport, logger=logger, timeout=self.timeout)
         except (OSError, ValueError) as exc:
             click.echo(f"[ERROR] {label}: {exc}", err=True)
             sys.exit(EXIT_ERROR)
         finally:
             if logger is not None:
                 logger.close()
+
+    def run(self, label: str, call: Callable[[DiagnosticService], R]) -> R:
+        """接続して call を実行する。否定応答なら、表示して終了する。"""
+        with self.connect(label) as service:
+            result = call(service)
         if result.nrc is not None:
             click.echo(f"[NRC] {label}  NRC=0x{result.nrc:02X} ({result.nrc_name})")
             sys.exit(EXIT_NEGATIVE_RESPONSE)
@@ -221,6 +231,92 @@ def tester_present(conn: _Connection, suppress: bool) -> None:
     """0x3E TesterPresent。"""
     conn.run("TesterPresent", lambda svc: svc.tester_present(suppress_response=suppress))
     click.echo(f"[OK]  TesterPresent{'  (応答抑制)' if suppress else ''}")
+
+
+@diag.command()
+@click.argument("input_csv", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--output", type=click.Path(dir_okay=False, path_type=Path), default=None,
+              help="結果の出力先 (CSV)。既存のファイルは上書きする")
+@click.option("--stop-on-error", is_flag=True, help="否定応答やタイムアウトで中止する")
+@click.option("--dry-run", is_flag=True, help="CSV の内容を確認するだけで、ECU には接続しない")
+@click.option("--skip-check", is_flag=True,
+              help="規格にない SID や値も送る（ECU の異常系を試す場合）")
+@click.pass_obj
+def batch(
+    conn: _Connection,
+    input_csv: Path,
+    output: Path | None,
+    stop_on_error: bool,
+    dry_run: bool,
+    skip_check: bool,
+) -> None:
+    """CSV に書いた UDS リクエストを順に実行する。
+
+    \b
+    CSV の列: service_id, did, payload_hex （すべて 16 進数）
+    CSV の誤りは送信前にすべて報告し、1 件でもあれば何も送らない。
+    """
+    label = f"batch {input_csv.name}"
+    try:
+        requests = read_requests(input_csv, check=not skip_check)
+        if output is not None and output.resolve() == input_csv.resolve():
+            raise ValueError("--output に入力と同じファイルは指定できません")
+    except (OSError, ValueError) as exc:
+        click.echo(f"[ERROR] {label}: {exc}", err=True)
+        sys.exit(EXIT_ERROR)
+    if dry_run:
+        for request in requests:
+            click.echo(f"{request.line:>4}  {request.payload.hex(' ').upper()}")
+        click.echo(f"[OK]  {label}  件数={len(requests)}（送信していません）")
+        return
+
+    counts: Counter[str] = Counter()
+    with conn.connect(label) as service:
+        results = run_batch(service, requests, stop_on_error=stop_on_error)
+        with _result_csv(output) as write:
+            for result in results:
+                _echo_batch_result(result)
+                counts[result.status] += 1
+                write(result)
+
+    succeeded = counts["positive"] + counts["suppressed"]
+    click.echo(
+        f"成功={succeeded}  否定応答={counts['negative']}  エラー={counts['error']}  "
+        f"未実行={len(requests) - counts.total()}"
+    )
+    if counts["error"]:
+        sys.exit(EXIT_ERROR)
+    if counts["negative"]:
+        sys.exit(EXIT_NEGATIVE_RESPONSE)
+
+
+@contextmanager
+def _result_csv(path: Path | None) -> Iterator[Callable[[BatchResult], None]]:
+    """結果を 1 件ずつ CSV に書く関数を返す。path が None なら何も書かない。"""
+    if path is None:
+        yield lambda _result: None
+        return
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, OUTPUT_FIELDS)
+        writer.writeheader()
+
+        def write(result: BatchResult) -> None:
+            writer.writerow(result.to_row())
+            f.flush()  # 途中で止まっても、そこまでの結果を残す
+
+        yield write
+
+
+def _echo_batch_result(result: BatchResult) -> None:
+    detail = {
+        "positive": result.response.hex(" ").upper(),
+        "negative": f"NRC=0x{result.nrc or 0:02X} ({result.message})",
+        "suppressed": "(応答抑制)",
+        "error": result.message,
+    }[result.status]
+    mark = {"negative": "[NRC]", "error": "[ERROR]"}.get(result.status, "[OK]")
+    request = result.request
+    click.echo(f"{mark:<7} {request.line:>4}  {request.payload.hex(' ').upper()}  ->  {detail}")
 
 
 @click.command()

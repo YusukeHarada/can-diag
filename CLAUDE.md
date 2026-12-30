@@ -24,9 +24,10 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 | `cli.py` | CAN 系コマンド（analyze / live / replay / send / gui） |
 | `cli_diag.py` | `diag` / `simulate` コマンド |
 | `cli_common.py` | CAN を使うコマンドに共通のオプション |
-| `uds/definitions.py` | SID・NRC の定義。**他のモジュールで重複定義しない** |
+| `uds/definitions.py` | SID・NRC・サブファンクション・最小長の定義。**他のモジュールで重複定義しない** |
 | `uds/services.py` | サービスごとのリクエスト生成と応答の解釈 |
 | `uds/service.py` | `DiagnosticService`。送受信の手順（NRC 0x78 の待機、応答の対応付け） |
+| `uds/batch.py` | CSV 一括実行（読み込み、確認、実行） |
 | `uds/log.py` | 送受信ログ（JSON Lines） |
 | `transport/` | 通信方式の共通インターフェース `Transport` と DoIP / CAN の実装 |
 | `simulator.py` | 疑似 ECU（`SimulatedEcu`）と、それを DoIP / CAN で公開するクラス |
@@ -54,7 +55,8 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 
 - リクエスト SID には 0x83〜0x87 もある。応答かどうかはビット 6 (0x40) で判定する。
 - DiagnosticSessionControl の応答は P2 が 1ms 単位、**P2\* が 10ms 単位**。
-- サブファンクションのビット 7 (0x80) は応答抑制。抑制されるのは肯定応答だけ。
+- サブファンクションのビット 7 (0x80) は応答抑制。抑制されるのは肯定応答だけ。0x2A の先頭バイトは対象外。
+- 同じ SID を続けて送ると、前の要求の遅延応答が届くことがある。`expected_echo()` で DID などまで照合する。
 - 29-bit 診断 ID は `18DA<宛先><送信元>`（物理）と `18DB<宛先><送信元>`（機能）。
 - 11-bit 診断 ID は `7E0`〜`7E7` の応答が +8、`7DF` が機能アドレス。診断では `7FF` 以下の ID を 11-bit とみなす。
 - 機能アドレスで要求しても、Flow Control は応答した ECU の物理アドレスへ送る。
@@ -71,6 +73,6 @@ uds-client と uds-diag-tool-sub を本リポジトリへ統合している。
 | — | can-diag から vehicle-diag へ改名 | 完了 |
 | 2 | DoIP・診断サービス・シミュレータの移行 | 完了 |
 | 3 | 診断サービスを CAN (ISO-TP) でも使えるようにする | 完了 |
-| 4 | CSV 一括実行と入力チェックの移行 | 未着手 |
+| 4 | CSV 一括実行と入力チェックの移行 | 完了 |
 | 5 | GUI に診断タブを追加、送信タブの不具合修正 | 未着手 |
 | 6 | 旧リポジトリに移行先を記載してアーカイブ | 未着手 |
