@@ -13,8 +13,7 @@ from vehicle_diag import __version__
 from vehicle_diag.addressing import is_extended_id, response_filter
 from vehicle_diag.bus import open_bus
 from vehicle_diag.cli_common import bus_options, resolve_bus_config
-from vehicle_diag.cli_diag import diag, simulate
-from vehicle_diag.config import VehicleDiagConfig, load_config
+from vehicle_diag.cli_diag import EXIT_ERROR, EXIT_NEGATIVE_RESPONSE, diag, simulate
 from vehicle_diag.filter import FrameFilter
 from vehicle_diag.live import can_msg_to_frame, receive_loop
 from vehicle_diag.log_writer import SUPPORTED_SUFFIXES, open_log_writer
@@ -26,7 +25,9 @@ from vehicle_diag.report import html as html_report
 from vehicle_diag.send_list import run_send_list
 from vehicle_diag.sender import build_j1939_can_id, recv_uds_responses, send_isotp, send_raw_frame
 from vehicle_diag.stats import AnalysisResult
-from vehicle_diag.trace import TraceRow, build_payload_row, build_trace_rows
+from vehicle_diag.trace import TraceBuilder, TraceRow, build_payload_row, build_trace_rows
+from vehicle_diag.uds.definitions import NEGATIVE_RESPONSE_SID
+from vehicle_diag.uds.services import is_response_suppressed
 
 
 @click.group()
@@ -88,7 +89,9 @@ def analyze(
     filt = _build_filter(filter_ids, filter_pgns, filter_dir, ts_start, ts_end)
 
     try:
-        result, messages, frames = run(input_file, filt, enable_uds=uds, enable_j1939=j1939_flag)
+        result, messages, frames = run(
+            input_file, filt, enable_uds=uds, enable_j1939=j1939_flag, on_warning=_print_warning
+        )
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
@@ -153,15 +156,7 @@ def live(
     log_file: Path | None,
 ) -> None:
     """リアルタイムでCANフレームを受信してデコード表示する。"""
-    cfg = load_config(config_path) if config_path else VehicleDiagConfig()
-
-    # CLI オプションで設定を上書き
-    if interface is not None:
-        cfg.bus.interface = interface
-    if channel is not None:
-        cfg.bus.channel = channel
-    if bitrate is not None:
-        cfg.bus.bitrate = bitrate
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
     if uds_flag is not None:
         cfg.decode.uds = uds_flag
     if j1939_flag is not None:
@@ -170,7 +165,7 @@ def live(
     # フィルタ: CLI オプション優先、なければ設定ファイルの値を使用
     merged_ids = filter_ids if filter_ids else tuple(cfg.filters.ids)
     merged_dir = filter_dir or cfg.filters.direction
-    filt = _build_filter(merged_ids, (), merged_dir, None, None)
+    filt = _build_filter(merged_ids, tuple(cfg.filters.pgns), merged_dir, None, None)
 
     click.echo(
         f"vehicle-diag {__version__}  |  interface={cfg.bus.interface}"
@@ -190,14 +185,14 @@ def live(
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
 
+    trace = TraceBuilder(enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
+
     def on_frame(frame: CanFrame) -> None:
         if filt is not None and not filt.match(frame):
             return
         if log_writer is not None:
             log_writer.write(frame)
-        rows = build_trace_rows([frame], enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
-        for row in rows:
-            _print_trace_row(row)
+        _print_trace_row(trace.add(frame))
 
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
@@ -244,18 +239,14 @@ def replay(
     j1939_flag: bool,
 ) -> None:
     """CANログファイルをタイムスタンプ順に再生して送信する。"""
-    cfg = load_config(config_path) if config_path else VehicleDiagConfig()
-    if interface is not None:
-        cfg.bus.interface = interface
-    if channel is not None:
-        cfg.bus.channel = channel
-    if bitrate is not None:
-        cfg.bus.bitrate = bitrate
+    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
 
     filt = _build_filter(filter_ids, (), None, None, None)
 
     try:
-        _, _, frames = run(input_file, filt, enable_uds=False, enable_j1939=False)
+        _, _, frames = run(
+            input_file, filt, enable_uds=False, enable_j1939=False, on_warning=_print_warning
+        )
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
@@ -275,12 +266,10 @@ def replay(
 
     stop_event = threading.Event()
 
+    trace = TraceBuilder(enable_uds=uds_flag, enable_j1939=j1939_flag)
+
     def on_send(frame: CanFrame) -> None:
-        rows = build_trace_rows(
-            [frame], enable_uds=uds_flag, enable_j1939=j1939_flag,
-        )
-        for row in rows:
-            _print_trace_row(row)
+        _print_trace_row(trace.add(frame))
 
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
@@ -355,6 +344,8 @@ def send_uds(
     """UDS リクエストを ISO-TP で送信し、応答を受信してデコード表示する。
 
     DATA: UDS ペイロードバイト列 (hex, 例: 22 F1 90)
+
+    終了コード: 0=肯定応答、1=エラー・応答なし、2=否定応答
     """
     cfg = resolve_bus_config(config_path, interface, channel, bitrate)
     can_id = int(can_id_hex, 16)
@@ -389,7 +380,13 @@ def send_uds(
     if rows:
         _print_trace(rows)
     if timed_out is not None:
+        if not rows and is_response_suppressed(data):
+            click.echo("(応答抑制)")
+            return
         click.echo(str(timed_out), err=True)
+        sys.exit(EXIT_ERROR)
+    if rows[-1].raw_data[:1] == bytes([NEGATIVE_RESPONSE_SID]):
+        sys.exit(EXIT_NEGATIVE_RESPONSE)
 
 
 @send.command(name="j1939")
@@ -463,10 +460,10 @@ def send_list(
 
     stop_event = threading.Event()
 
+    trace = TraceBuilder(enable_uds=uds_flag, enable_j1939=j1939_flag)
+
     def on_frame(frame: CanFrame) -> None:
-        rows = build_trace_rows([frame], enable_uds=uds_flag, enable_j1939=j1939_flag)
-        for row in rows:
-            _print_trace_row(row)
+        _print_trace_row(trace.add(frame))
 
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
@@ -490,6 +487,10 @@ def send_list(
 # ---------------------------------------------------------------------------
 # shared helpers
 # ---------------------------------------------------------------------------
+
+def _print_warning(message: str) -> None:
+    click.echo(f"警告: {message}", err=True)
+
 
 def _build_filter(
     filter_ids: tuple[str, ...],

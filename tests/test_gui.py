@@ -109,6 +109,8 @@ def test_send_tab_uds(window: MainWindow, can_ecu: CanSimulator) -> None:
     assert "DID=0xF190" in log
     wait_for(lambda: "18DAF9DA" in trace_text(window))
     assert "TX 18DADAF9" in trace_text(window)
+    assert "data=53 49 4D" in trace_text(window)  # 複数フレームの応答も解読される
+    assert "仮想バス" in window._status_label.text()
 
 
 def test_send_tab_raw_and_j1939(window: MainWindow) -> None:

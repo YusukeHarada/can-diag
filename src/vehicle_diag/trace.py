@@ -46,17 +46,18 @@ class _Session:
     sn_expected: int = 1
 
 
-def build_trace_rows(
-    frames: list[CanFrame],
-    *,
-    enable_uds: bool = True,
-    enable_j1939: bool = True,
-) -> list[TraceRow]:
-    """Convert raw CAN frames into annotated TraceRow list in timestamp order."""
-    sessions: dict[int, _Session] = {}
-    rows: list[TraceRow] = []
+class TraceBuilder:
+    """フレームを 1 つずつ受け取り、解析結果を付けて返す。
 
-    for frame in frames:
+    複数フレームに分かれたメッセージを組み立てるため、1 つの通信に 1 つを使い続ける。
+    """
+
+    def __init__(self, *, enable_uds: bool = True, enable_j1939: bool = True) -> None:
+        self.enable_uds = enable_uds
+        self.enable_j1939 = enable_j1939
+        self._sessions: dict[int, _Session] = {}
+
+    def add(self, frame: CanFrame) -> TraceRow:
         row = TraceRow(
             timestamp=frame.timestamp,
             direction=frame.direction,
@@ -66,12 +67,11 @@ def build_trace_rows(
             raw_data=frame.data,
         )
 
-        if enable_j1939 and frame.is_extended and not frame.is_error:
+        if self.enable_j1939 and frame.is_extended and not frame.is_error:
             row.j1939 = j1939_dec.decode_can_id(frame.can_id)
 
         if frame.is_error or not frame.data:
-            rows.append(row)
-            continue
+            return row
 
         pci = _pci_nibble(frame.data)
 
@@ -80,8 +80,8 @@ def build_trace_rows(
             if length > 0 and length <= len(frame.data) - 1:
                 payload = bytes(frame.data[1:1 + length])
                 row.pci_label = "SF"
-                sessions.pop(frame.can_id, None)
-                if enable_uds:
+                self._sessions.pop(frame.can_id, None)
+                if self.enable_uds:
                     row.uds = uds_dec.decode(payload)
 
         elif pci == _PCI_FF:
@@ -89,13 +89,13 @@ def build_trace_rows(
                 total = ((frame.data[0] & 0x0F) << 8) | frame.data[1]
                 row.pci_label = "FF"
                 row.isotp_total_len = total
-                sessions[frame.can_id] = _Session(
+                self._sessions[frame.can_id] = _Session(
                     expected_length=total,
                     buf=bytearray(frame.data[2:]),
                 )
 
         elif pci == _PCI_CF:
-            session = sessions.get(frame.can_id)
+            session = self._sessions.get(frame.can_id)
             if session is not None:
                 sn = frame.data[0] & 0x0F
                 row.pci_label = "CF"
@@ -105,18 +105,27 @@ def build_trace_rows(
                     session.sn_expected = (session.sn_expected + 1) & 0x0F
                     if len(session.buf) >= session.expected_length:
                         payload = bytes(session.buf[:session.expected_length])
-                        del sessions[frame.can_id]
-                        if enable_uds:
+                        del self._sessions[frame.can_id]
+                        if self.enable_uds:
                             row.uds = uds_dec.decode(payload)
                 else:
-                    del sessions[frame.can_id]
+                    del self._sessions[frame.can_id]
 
         elif pci == _PCI_FC:
             row.pci_label = "FC"
 
-        rows.append(row)
+        return row
 
-    return rows
+
+def build_trace_rows(
+    frames: list[CanFrame],
+    *,
+    enable_uds: bool = True,
+    enable_j1939: bool = True,
+) -> list[TraceRow]:
+    """Convert raw CAN frames into annotated TraceRow list in timestamp order."""
+    builder = TraceBuilder(enable_uds=enable_uds, enable_j1939=enable_j1939)
+    return [builder.add(frame) for frame in frames]
 
 
 def build_payload_row(

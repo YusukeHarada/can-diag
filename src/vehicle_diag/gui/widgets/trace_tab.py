@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from vehicle_diag.model import CanFrame, Direction
-from vehicle_diag.trace import build_trace_rows
+from vehicle_diag.trace import TraceBuilder
 
 _COLOR_RX = QColor("#1a3a1a")
 _COLOR_TX = QColor("#1a1a3a")
@@ -30,8 +30,7 @@ _MAX_ROWS = 5000  # 高負荷時のメモリ増大を防ぐ上限
 class TraceTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self._uds = True
-        self._j1939 = True
+        self._builder = TraceBuilder()
         self._filter_id = ""
         self._auto_scroll = True
         self._setup_ui()
@@ -90,6 +89,7 @@ class TraceTab(QWidget):
         layout.addWidget(self._table)
 
     def add_frame(self, frame: CanFrame) -> None:
+        row = self._builder.add(frame)  # 表示しないフレームも、組み立てのために渡す
         if self._filter_id and f"{frame.can_id:08X}" != self._filter_id.upper():
             return
 
@@ -97,36 +97,34 @@ class TraceTab(QWidget):
         while self._table.rowCount() >= _MAX_ROWS:
             self._table.removeRow(0)
 
-        rows = build_trace_rows([frame], enable_uds=self._uds, enable_j1939=self._j1939)
-        for row in rows:
-            row_idx = self._table.rowCount()
-            self._table.insertRow(row_idx)
+        row_idx = self._table.rowCount()
+        self._table.insertRow(row_idx)
 
-            decode_text = ""
-            if row.j1939 is not None:
-                decode_text = str(row.j1939)
-            if row.uds is not None:
-                uds_str = row.uds.summary()
-                decode_text = f"{decode_text}  {uds_str}".strip() if decode_text else uds_str
-            items = [
-                QTableWidgetItem(f"{row.timestamp:.6f}"),
-                QTableWidgetItem(str(row.direction)),
-                QTableWidgetItem(f"{row.can_id:08X}"),
-                QTableWidgetItem(decode_text),
-            ]
+        decode_text = ""
+        if row.j1939 is not None:
+            decode_text = str(row.j1939)
+        if row.uds is not None:
+            uds_str = row.uds.summary()
+            decode_text = f"{decode_text}  {uds_str}".strip() if decode_text else uds_str
+        items = [
+            QTableWidgetItem(f"{row.timestamp:.6f}"),
+            QTableWidgetItem(str(row.direction)),
+            QTableWidgetItem(f"{row.can_id:08X}"),
+            QTableWidgetItem(decode_text),
+        ]
 
-            if frame.is_error:
-                bg = _COLOR_ERR
-            elif frame.direction == Direction.RX:
-                bg = _COLOR_RX
-            else:
-                bg = _COLOR_TX
+        if frame.is_error:
+            bg = _COLOR_ERR
+        elif frame.direction == Direction.RX:
+            bg = _COLOR_RX
+        else:
+            bg = _COLOR_TX
 
-            for item in items:
-                item.setBackground(bg)
-                item.setForeground(QColor("white"))
-            for col, item in enumerate(items):
-                self._table.setItem(row_idx, col, item)
+        for item in items:
+            item.setBackground(bg)
+            item.setForeground(QColor("white"))
+        for col, item in enumerate(items):
+            self._table.setItem(row_idx, col, item)
 
         self._count_label.setText(f"{self._table.rowCount()} フレーム")
 
@@ -135,13 +133,16 @@ class TraceTab(QWidget):
 
     def clear(self) -> None:
         self._table.setRowCount(0)
+        self._builder = TraceBuilder(
+            enable_uds=self._uds_cb.isChecked(), enable_j1939=self._j1939_cb.isChecked()
+        )
         self._count_label.setText("0 フレーム")
 
     def _on_filter_changed(self, text: str) -> None:
         self._filter_id = text.strip()
 
     def _on_uds_toggled(self, checked: bool) -> None:
-        self._uds = checked
+        self._builder.enable_uds = checked
 
     def _on_j1939_toggled(self, checked: bool) -> None:
-        self._j1939 = checked
+        self._builder.enable_j1939 = checked

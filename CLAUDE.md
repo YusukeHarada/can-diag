@@ -44,6 +44,8 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 - 通信方式を増やすときは `Transport` を実装する。`DiagnosticService` は変更しない。
 - `Transport` の失敗は OSError 系、不正な引数・応答は ValueError で通知する。
 - CAN の受信は `SharedBus.pump()` だけが行う。GUI の各機能は `tap()` で得た Bus を使い、元の Bus から直接 recv しない（フレームを奪い合うため）。
+- 複数フレームの組み立てが必要な表示には `TraceBuilder` を 1 つ使い続ける（1 フレームごとに `build_trace_rows` を呼ぶと組み立てられない）。
+- 読めない入力や知らない設定項目を黙って無視しない。警告かエラーで知らせる。
 - 診断結果の文面は `ServiceResult.describe()` に置き、CLI と GUI で共用する。
 - CLI の終了コード: 0=成功、1=エラー、2=ECU の否定応答。
 

@@ -28,9 +28,19 @@ def resolve_bus_config(
     channel: str | None,
     bitrate: int | None,
 ) -> VehicleDiagConfig:
-    cfg = load_config(config_path) if config_path else VehicleDiagConfig()
+    """設定ファイルを読み、オプションの値で上書きする。"""
+    try:
+        cfg = load_config(config_path) if config_path else VehicleDiagConfig()
+    except ValueError as exc:
+        raise click.ClickException(f"{config_path}: {exc}") from exc
     if interface is not None:
         cfg.bus.interface = interface
+    elif cfg.bus.interface == "virtual":
+        click.echo(
+            "注意: 仮想バス (virtual) を使うため、実際の CAN とは送受信しません。"
+            "接続先は --interface で指定してください。",
+            err=True,
+        )
     if channel is not None:
         cfg.bus.channel = channel
     if bitrate is not None:

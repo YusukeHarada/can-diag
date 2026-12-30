@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
+
+import pytest
 
 from vehicle_diag.config import (
     BusConfig,
@@ -143,22 +146,27 @@ def test_message_def_no_interval() -> None:
     assert msg.interval_ms is None
 
 
-def test_load_config_messages_with_non_dict_entry() -> None:
-    """messages リストに非dict要素が混在しても無視されること。"""
-    yaml_content = (
-        "messages:\n"
-        "  - invalid_string\n"
-        "  - name: TesterPresent\n"
-        "    can_id: 0x18DADAF9\n"
-        "    data: [0x3E, 0x00]\n"
-    )
-    with tempfile.NamedTemporaryFile(suffix=".yaml", mode="w", delete=False) as f:
-        f.write(yaml_content)
-        path = Path(f.name)
-    try:
-        cfg = load_config(path)
-        # 非dict要素は無視され、有効な1件のみ残る
-        assert len(cfg.messages) == 1
-        assert cfg.messages[0].name == "TesterPresent"
-    finally:
-        path.unlink()
+@pytest.mark.parametrize(("content", "message"), [
+    ("bitrat: 250000", "知らない項目です: bitrat"),
+    ("decode:\n  usd: true", "知らない項目です: decode.usd"),
+    ("filters:\n  id: [123]", "知らない項目です: filters.id"),
+    ("- a", "設定ファイル は"),
+    ("a: [", "YAML の書式"),
+    ("bitrate: fast", "bitrate は数値"),
+    ("bitrate: true", "bitrate は数値"),
+    ("filters:\n  direction: up", "filters.direction"),
+    ("filters:\n  ids: 123", "filters.ids は"),
+    ("messages:\n  - text", "messages の 1 件目 は"),
+    ("messages:\n  - {name: A, can_id: 1}", "messages の 1 件目: data がありません"),
+    ("messages:\n  - {name: A, can_id: 1, data: [0x100]}", "0x00〜0xFF"),
+    ("messages:\n  - {name: A, can_id: 18DA, data: [1]}", "can_id は数値"),
+])
+def test_mistakes_are_reported(tmp_path: Path, content: str, message: str) -> None:
+    path = tmp_path / "c.yaml"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_config(path)
+
+
+def test_shipped_sample_config_is_valid() -> None:
+    assert len(load_config(Path("examples/vehicle-diag.yaml")).messages) == 3
