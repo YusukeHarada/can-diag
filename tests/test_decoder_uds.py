@@ -97,3 +97,22 @@ class TestDecodeEdgeCases:
         u = decode(bytes([0x22, 0xF1, 0x90]))
         assert u is not None
         assert "ReadDataByIdentifier" in u.summary()
+
+
+class TestServiceIdsAbove0x80:
+    """0x80 以上のリクエスト SID を応答と取り違えないこと。"""
+
+    def test_request(self) -> None:
+        u = decode(bytes([0x85, 0x02]))
+        assert u is not None
+        assert u.sid == 0x85
+        assert u.service_name == "ControlDTCSetting"
+        assert u.is_request is True
+        assert u.sub_function == 0x02
+
+    def test_positive_response(self) -> None:
+        u = decode(bytes([0xC5, 0x02]))
+        assert u is not None
+        assert u.sid == 0x85
+        assert u.is_request is False
+        assert u.is_positive is True
