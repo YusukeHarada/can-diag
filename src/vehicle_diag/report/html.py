@@ -16,7 +16,7 @@ from vehicle_diag.stats import AnalysisResult, FrameStats
 
 matplotlib.use("Agg")
 
-_TEMPLATE_DIR = Path(__file__).parent.parent.parent.parent / "templates"
+_TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 
 def _busload_chart_b64(busload_samples: list[tuple[float, float]]) -> str:
