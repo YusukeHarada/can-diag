@@ -11,6 +11,16 @@ from vehicle_diag.uds.log import UdsLogger
 
 DEFAULT_TIMEOUT = 2.0
 DEFAULT_PENDING_TIMEOUT = 5.0  # ISO 14229-2 の P2*Client 既定値
+_SUPPRESSED_WAIT = 0.2  # 応答抑制を指定した要求で、否定応答が来ないか待つ時間 [s]
+
+
+class NoResponseError(TimeoutError):
+    """時間内に応答がなかった。pending なら応答保留 (NRC 0x78) は受け取っている。"""
+
+    def __init__(self, sid: int, *, pending: bool) -> None:
+        detail = "応答保留の後、最終応答がありません" if pending else "応答がありません"
+        super().__init__(f"SID 0x{sid:02X}: {detail}")
+        self.pending = pending
 
 
 class DiagnosticService:
@@ -33,6 +43,23 @@ class DiagnosticService:
         self._logger = logger
         self._timeout = timeout
         self._pending_timeout = pending_timeout
+
+    def request(self, payload: bytes) -> s.ServiceResult:
+        """任意のリクエストを送る。
+
+        応答抑制を指定した要求でも否定応答は返るため、少しだけ待つ。
+        何も返らなければ、raw が空の成功とする。
+        """
+        if not s.is_response_suppressed(payload):
+            return s.parse_simple(self._exchange(payload))
+        try:
+            return s.parse_simple(
+                self._exchange(payload, timeout=min(self._timeout, _SUPPRESSED_WAIT))
+            )
+        except NoResponseError as exc:
+            if exc.pending:
+                raise
+            return s.ServiceResult(raw=b"")
 
     def change_session(self, session_type: int) -> s.SessionResult:
         raw = self._exchange(s.session_request(session_type))
@@ -74,19 +101,25 @@ class DiagnosticService:
             self._logger.log_tx(request[0], request)
         self._transport.send(request)
 
-    def _exchange(self, request: bytes) -> bytes:
-        """送信して最終応答を返す。別サービス宛ての応答（遅延応答など）は読み飛ばす。"""
+    def _exchange(self, request: bytes, timeout: float | None = None) -> bytes:
+        """送信して最終応答を返す。別の要求への応答（遅延応答など）は読み飛ばす。"""
         sid = request[0]
+        positive = bytes([sid | RESPONSE_BIT]) + s.expected_echo(request)
         self._send(request)
-        deadline = time.monotonic() + self._timeout
+        pending = False
+        deadline = time.monotonic() + (self._timeout if timeout is None else timeout)
         while (remaining := deadline - time.monotonic()) > 0:
-            raw = self._transport.receive(remaining)
+            try:
+                raw = self._transport.receive(remaining)
+            except TimeoutError:
+                break
             if self._logger is not None:
                 self._logger.log_rx(sid, raw)
-            if raw[:1] == bytes([sid | RESPONSE_BIT]):
+            if raw.startswith(positive):
                 return raw
             if raw[:2] == bytes([NEGATIVE_RESPONSE_SID, sid]):
                 if not is_response_pending(raw):
                     return raw
+                pending = True
                 deadline = time.monotonic() + self._pending_timeout
-        raise TimeoutError(f"SID 0x{sid:02X} の応答がタイムアウトしました")
+        raise NoResponseError(sid, pending=pending)

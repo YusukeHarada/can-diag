@@ -103,6 +103,17 @@ vehicle-diag replay はこの形式も直接読み込めます。
 
 ---
 
+## uds_requests.csv — UDS リクエストの一括実行
+
+`vehicle-diag diag batch` で使うサンプルです。`vehicle-diag simulate` に対して、すべて成功します。
+
+```bash
+vehicle-diag simulate                                                   # ターミナル 1
+vehicle-diag diag --ip 127.0.0.1 batch examples/uds_requests.csv       # ターミナル 2
+```
+
+---
+
 ## vehicle-diag.yaml — 設定ファイル
 
 可能な設定項目の全量と説明をコメントで記載しています。

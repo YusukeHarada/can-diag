@@ -11,9 +11,16 @@ from dataclasses import dataclass
 import udsoncan
 from udsoncan import services as _svc
 
-from vehicle_diag.uds.definitions import NRC_NAMES
+from vehicle_diag.uds.definitions import (
+    DID_SIDS,
+    MIN_REQUEST_LENGTH,
+    NRC_NAMES,
+    SERVICE_NAMES,
+    SUBFUNCTION_VALUES,
+    SUPPRESS_RESPONSE_BIT,
+    SUPPRESSIBLE_SIDS,
+)
 
-SUPPRESS_RESPONSE_BIT = 0x80
 ALL_DTC_GROUPS = 0xFFFFFF
 RESET_TYPES = {"hard": 0x01, "key-off-on": 0x02, "soft": 0x03}
 DTC_BY_STATUS_MASK = 0x02
@@ -124,6 +131,49 @@ def routine_request(subfunction: int, routine_id: int, option: bytes = b"") -> b
         raise ValueError(f"未対応のサブファンクションです: 0x{subfunction:02X}")
     _check("routine_id", routine_id, 0x0000, 0xFFFF)
     return _payload(_svc.RoutineControl, subfunction, routine_id.to_bytes(2, "big") + option)
+
+
+# --- 任意のリクエスト ---------------------------------------------------------
+
+
+def check_request(request: bytes) -> None:
+    """ISO 14229-1 にないサービス・短すぎる要求・未定義のサブファンクションなら ValueError。"""
+    sid = request[0]
+    if sid not in SERVICE_NAMES:
+        raise ValueError(f"未対応の SID です: 0x{sid:02X}")
+    name = f"0x{sid:02X} {SERVICE_NAMES[sid]}"
+    minimum = MIN_REQUEST_LENGTH.get(sid, 1)
+    if len(request) < minimum:
+        raise ValueError(
+            f"{name} は SID を含めて {minimum} バイト以上必要です: {request.hex(' ').upper()}"
+        )
+    if sid in SUBFUNCTION_VALUES:
+        value = request[3 if sid in DID_SIDS else 1]
+        if sid in SUPPRESSIBLE_SIDS:
+            value &= ~SUPPRESS_RESPONSE_BIT
+        if value not in SUBFUNCTION_VALUES[sid]:
+            raise ValueError(f"{name} にないサブファンクションです: 0x{value:02X}")
+
+
+def is_response_suppressed(request: bytes) -> bool:
+    return (
+        request[0] in SUPPRESSIBLE_SIDS
+        and len(request) > 1
+        and bool(request[1] & SUPPRESS_RESPONSE_BIT)
+    )
+
+
+def expected_echo(request: bytes) -> bytes:
+    """肯定応答の SID に続いて返ってくるはずの、リクエストと同じバイト列。"""
+    sid = request[0]
+    if sid in DID_SIDS:
+        return request[1:3]
+    if sid == 0x36:  # blockSequenceCounter
+        return request[1:2]
+    if sid not in SUPPRESSIBLE_SIDS or len(request) < 2:
+        return b""
+    echo = bytes([request[1] & ~SUPPRESS_RESPONSE_BIT])
+    return echo + request[2:4] if sid == 0x31 else echo
 
 
 # --- 応答の解釈 -------------------------------------------------------------

@@ -9,7 +9,7 @@
 | | CAN | Ethernet (DoIP) |
 |---|---|---|
 | ECU 診断（サービス別のコマンド） | `diag --id` | `diag --ip` |
-| UDS バイト列の直接送信 | `send uds` | 未対応 |
+| 任意の UDS リクエストの送信 | `send uds` / `diag batch` | `diag batch` |
 | ECU シミュレータ | `simulate --id` | `simulate` |
 | 受信・ログ解析・リプレイ | 対応 | 未対応 |
 | J1939 | 対応 | — |
@@ -38,6 +38,7 @@
 - [設定ファイル](#設定ファイルyaml)
 - [ハードウェア接続](#ハードウェア接続)
 - [CAN ログの保存](#can-ログの保存)
+- [旧ツールからの移行](#旧ツールからの移行)
 - [開発](#開発)
 - [ライセンス](#ライセンス)
 
@@ -53,7 +54,7 @@
 | **J1939 デコード** | 29-bit 拡張フレームから PGN / SA / DA を自動解析 |
 | **統計・HTML レポート** | バスロード・フレーム周期・エラー数を集計し HTML ファイルに出力 |
 | **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示。ログ自動保存対応 |
-| **ECU 診断 (CAN / DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス |
+| **ECU 診断 (CAN / DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス。CSV での一括実行 |
 | **ECU シミュレータ** | 実 ECU なしで診断を試せる |
 | **フレーム送信** | 生フレーム / UDS(ISO-TP) / J1939 の送信 |
 | **ログリプレイ** | ログファイルを時刻順に再生して送信 |
@@ -526,6 +527,7 @@ vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 | `wdbi` | 0x2E WriteDataByIdentifier | `wdbi F190 --data 4E4557` |
 | `routine` | 0x31 RoutineControl | `routine 01 0201` |
 | `tester-present` | 0x3E TesterPresent | `tester-present --suppress` |
+| `batch` | 任意（CSV で指定） | `batch requests.csv` |
 
 ```bash
 # PEAK PCAN-USB で接続した ECU の VIN を読む
@@ -562,7 +564,53 @@ ECU が NRC 0x78（応答保留）を返した場合は、最終応答が届く�
 {"timestamp": "2026-12-30T04:33:00.382896+00:00", "event": "uds_rx", "direction": "RX", "sid": "0x22", "raw_hex": "7F 22 31", "nrc": "0x31", "nrc_message": "requestOutOfRange"}
 ```
 
-**uds-client からの移行:** `python main.py --ip <IP> rdbi F190` は `vehicle-diag diag --ip <IP> rdbi F190` になります。`--logfile` は `--log-file` に変わり、指定したときだけ記録します。
+#### `diag batch` — CSV での一括実行
+
+CSV に書いたリクエストを上から順に、1 回の接続で実行します。CAN でも DoIP でも使えます。
+
+```bash
+# 内容の確認だけ（ECU には接続しない）
+vehicle-diag diag batch examples/uds_requests.csv --dry-run
+
+# 実行して結果を CSV に保存
+vehicle-diag diag --ip 127.0.0.1 batch examples/uds_requests.csv --output result.csv
+```
+
+**入力 CSV**（値はすべて 16 進数。`0x` は省略可）:
+
+```csv
+service_id,did,payload_hex
+0x10,,03
+0x22,0xF190,
+0x2E,0xF190,4E 45 57
+0x31,,01 02 01
+```
+
+| 列 | 説明 |
+|----|------|
+| `service_id` | サービス ID |
+| `did` | DID。`22` / `24` / `2E` / `2F` でのみ指定 |
+| `payload_hex` | 続くデータ。サブファンクションもここに書く |
+
+送信前に全行を確認し、未対応の SID・短すぎるデータ・規格にないサブファンクションが 1 つでもあれば、何も送らずに行番号付きで報告します。
+
+| オプション | 説明 |
+|-----------|------|
+| `--output PATH` | 結果の出力先（CSV）。既存のファイルは上書き |
+| `--stop-on-error` | 否定応答やタイムアウトで中止する（既定では次の行へ進む） |
+| `--dry-run` | 確認だけ行う |
+| `--skip-check` | 規格にない SID や値も送る（ECU の異常系を試す場合） |
+
+**出力 CSV:** `line`（入力の行番号）、`request_hex`、`status`、`response_hex`、`nrc`、`message`
+
+| `status` | 意味 |
+|----------|------|
+| `positive` | 肯定応答 |
+| `negative` | 否定応答 |
+| `suppressed` | 応答抑制を指定し、否定応答も返らなかった |
+| `error` | タイムアウトなどの通信エラー。接続が切れた場合は、以降の行を実行しない |
+
+終了コードは、エラーが 1 件でもあれば `1`、否定応答だけなら `2`、すべて成功なら `0` です。
 
 ---
 
@@ -680,6 +728,38 @@ vehicle-diag analyze trace.log
 # 保存したログをリプレイ
 vehicle-diag replay trace.log --config vehicle-diag.yaml
 ```
+
+---
+
+## 旧ツールからの移行
+
+旧ツールのコマンドは残していません。次のように置き換えてください。
+
+### uds-client
+
+| 旧 | 新 |
+|----|----|
+| `python main.py --ip <IP> rdbi F190` | `vehicle-diag diag --ip <IP> rdbi F190`（他のサブコマンドも同じ名前） |
+| `--logfile` | `--log-file`（指定したときだけ記録） |
+| `python ecu_simulator.py` | `vehicle-diag simulate` |
+| `python gui_main.py` | 未移行（GUI の診断機能は今後追加） |
+
+### uds-diag-tool-sub（`udsdiag`）
+
+| 旧 | 新 |
+|----|----|
+| `client --transport ethernet --mode live --doip --host <IP> --doip-target-address 0x0001 --input a.csv --output b.csv` | `diag --ip <IP> --target-address 0001 batch a.csv --output b.csv` |
+| `client --transport j1939 --mode live --interface can0 --response-can-id 0x18DAF9DA ...` | `diag --interface socketcan --channel can0 --id 18DADAF9 batch a.csv --output b.csv` |
+| `client --mode simulate`（送信せずに確認） | `diag batch a.csv --dry-run` |
+| `server` / `serve`（疑似応答） | `simulate`（応答内容の指定は不可） |
+| `receive`、DoIP でない独自の UDP 通信 | 廃止 |
+
+入力 CSV はそのまま使えますが、次の点が変わります。
+
+- 数値は常に 16 進数として読む（旧ツールは `0x` のない値を 10 進数として読んでいた）
+- `0x14` は `payload_hex` に対象グループが必要（全消去は `FF FF FF`）
+- `0x3E` の `01` はエラーになる。応答を抑制する場合は `80` を指定する
+- 出力 CSV の列が変わった
 
 ---
 
