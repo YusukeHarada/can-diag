@@ -9,6 +9,7 @@ import can
 from PySide6.QtCore import QObject, Signal
 
 from vehicle_diag.bus import open_bus
+from vehicle_diag.hints import explain
 from vehicle_diag.live import can_msg_to_frame
 from vehicle_diag.shared_bus import SharedBus
 
@@ -52,7 +53,7 @@ class BusWorker(QObject):
                 finally:
                     shared.close()
         except Exception as exc:
-            self.error_occurred.emit(str(exc))
+            self.error_occurred.emit(explain(exc))
         finally:
             self.stopped.emit()
 

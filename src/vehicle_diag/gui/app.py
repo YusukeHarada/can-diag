@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import Slot
+from PySide6.QtCore import QSettings, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from vehicle_diag import __version__
+from vehicle_diag.gui import remember
 from vehicle_diag.gui.widgets.analyze_tab import AnalyzeTab
 from vehicle_diag.gui.widgets.diag_tab import DiagTab
 from vehicle_diag.gui.widgets.send_tab import SendTab
@@ -34,7 +35,8 @@ _BITRATES = [125_000, 250_000, 500_000, 1_000_000]
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, settings: QSettings | None = None) -> None:
+        """settings: 前回の入力の保存先。省略時は OS ごとの標準の場所。"""
         super().__init__()
         self._worker: BusWorker | None = None
         self.setWindowTitle(f"vehicle-diag  v{__version__}")
@@ -42,6 +44,15 @@ class MainWindow(QMainWindow):
         self._setup_toolbar()
         self._setup_tabs()
         self._setup_statusbar()
+        self._settings = settings or QSettings("vehicle-diag", "vehicle-diag")
+        self._remembered: dict[str, remember.Field] = {
+            "can/interface": self._iface_combo,
+            "can/channel": self._channel_edit,
+            "can/bitrate": self._bitrate_spin,
+            **self._send_tab.remembered_fields(),
+            **self._diag_tab.remembered_fields(),
+        }
+        remember.restore(self._settings, self._remembered)
 
     # ------------------------------------------------------------------
     # UI setup
@@ -185,6 +196,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def closeEvent(self, event: object) -> None:
+        remember.save(self._settings, self._remembered)
         if self._worker is not None:
             self._worker.stop()
             self._worker.wait(1.0)

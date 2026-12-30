@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (
 )
 
 from vehicle_diag.addressing import is_extended_id
+from vehicle_diag.gui.remember import Field
 from vehicle_diag.gui.worker import TaskRunner
+from vehicle_diag.hints import explain
 from vehicle_diag.live import can_msg_to_frame
 from vehicle_diag.sender import build_j1939_can_id, recv_uds_responses, send_isotp, send_raw_frame
 from vehicle_diag.shared_bus import SharedBus
@@ -38,6 +40,16 @@ class SendTab(QWidget):
         self._runner.progress.connect(self._log)
         self._setup_ui()
         self._runner.busy_changed.connect(self._send_btn.setDisabled)
+
+    def remembered_fields(self) -> dict[str, Field]:
+        """次の起動時に戻す入力欄。"""
+        return {
+            "send/type": self._type_combo,
+            "send/raw_id": self._raw_id,
+            "send/uds_id": self._uds_id,
+            "send/uds_response_id": self._uds_response_id,
+            "send/uds_timeout": self._uds_timeout,
+        }
 
     def set_bus(self, shared: SharedBus | None) -> None:
         self._shared = shared
@@ -150,7 +162,9 @@ class SendTab(QWidget):
             with shared.tap() as bus:
                 task(bus)
 
-        self._runner.run(run, lambda _result: None, lambda exc: self._log(f"エラー: {exc}"))
+        self._runner.run(
+            run, lambda _result: None, lambda exc: self._log(f"エラー: {explain(exc)}")
+        )
 
     # 入力値を読み取り、別スレッドで実行する処理を返す
 

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import cast
 
 import yaml
+
+from vehicle_diag.transport.doip import (
+    DEFAULT_PORT,
+    DEFAULT_SOURCE_ADDRESS,
+    DEFAULT_TARGET_ADDRESS,
+)
+from vehicle_diag.uds.service import DEFAULT_TIMEOUT
 
 
 @dataclass
@@ -38,11 +45,44 @@ class MessageDef:
 
 
 @dataclass
+class DiagConfig:
+    """diag コマンドの接続先。ip (DoIP) と id (CAN) はどちらか一方。"""
+
+    ip: str | None = None
+    port: int = DEFAULT_PORT
+    source_address: int = DEFAULT_SOURCE_ADDRESS
+    target_address: int = DEFAULT_TARGET_ADDRESS
+    id: int | None = None
+    response_id: int | None = None
+    timeout: float = DEFAULT_TIMEOUT
+
+
+@dataclass
 class VehicleDiagConfig:
     bus: BusConfig = field(default_factory=BusConfig)
     decode: DecodeConfig = field(default_factory=DecodeConfig)
     filters: FilterConfig = field(default_factory=FilterConfig)
     messages: list[MessageDef] = field(default_factory=list)
+    diag: DiagConfig = field(default_factory=DiagConfig)
+
+
+class _Number(int):
+    """YAML に書かれたとおりの文字列も持つ整数。0x の有無を調べるために使う。"""
+
+    text: str
+
+
+class _Loader(yaml.SafeLoader):
+    pass
+
+
+def _construct_int(loader: _Loader, node: yaml.ScalarNode) -> _Number:
+    number = _Number(loader.construct_yaml_int(node))
+    number.text = str(node.value)
+    return number
+
+
+_Loader.add_constructor("tag:yaml.org,2002:int", _construct_int)
 
 
 def load_config(path: Path) -> VehicleDiagConfig:
@@ -53,19 +93,45 @@ def load_config(path: Path) -> VehicleDiagConfig:
     """
     with path.open(encoding="utf-8") as f:
         try:
-            raw = yaml.safe_load(f)
+            raw = yaml.load(f, Loader=_Loader)  # SafeLoader の派生なので安全
         except yaml.YAMLError as exc:
             raise ValueError(f"YAML の書式が誤っています: {exc}") from exc
     return _parse(_as_dict(raw, "設定ファイル"))
 
 
 def _parse(data: dict[str, object]) -> VehicleDiagConfig:
-    _check_keys(data, "", {"interface", "channel", "bitrate", "decode", "filters", "messages"})
+    _check_keys(data, "", {
+        "interface", "channel", "bitrate", "decode", "filters", "messages", "diag",
+    })
     bus = _parse_bus(data)
     decode = _parse_decode(_as_dict(data.get("decode"), "decode"))
     filters = _parse_filters(_as_dict(data.get("filters"), "filters"))
     messages = _parse_messages(_as_list(data.get("messages"), "messages"))
-    return VehicleDiagConfig(bus=bus, decode=decode, filters=filters, messages=messages)
+    diag = _parse_diag(_as_dict(data.get("diag"), "diag"))
+    return VehicleDiagConfig(
+        bus=bus, decode=decode, filters=filters, messages=messages, diag=diag
+    )
+
+
+def _parse_diag(data: dict[str, object]) -> DiagConfig:
+    _check_keys(data, "diag.", {f.name for f in fields(DiagConfig)})
+    given = {key: value for key, value in data.items() if value is not None}
+    if "ip" in given and "id" in given:
+        raise ValueError("diag.ip (DoIP) と diag.id (CAN) は、どちらか一方だけを書いてください")
+    result = DiagConfig()
+    if "ip" in given:
+        result.ip = str(given["ip"])
+    if "port" in given:
+        result.port = _as_int(given["port"], "diag.port")
+    if "timeout" in given:
+        timeout = given["timeout"]
+        if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
+            raise ValueError(f"diag.timeout は秒数で書いてください: {timeout}")
+        result.timeout = float(timeout)
+    for key in ("source_address", "target_address", "id", "response_id"):
+        if key in given:
+            setattr(result, key, _as_hex(given[key], f"diag.{key}"))
+    return result
 
 
 def _parse_bus(data: dict[str, object]) -> BusConfig:
@@ -89,8 +155,8 @@ def _parse_filters(data: dict[str, object]) -> FilterConfig:
     direction_str = str(direction).upper() if direction is not None else None
     if direction_str not in (None, "RX", "TX"):
         raise ValueError(f"filters.direction は RX か TX で指定してください: {direction}")
-    ids = [str(v) for v in _as_list(data.get("ids"), "filters.ids")]
-    pgns = [str(v) for v in _as_list(data.get("pgns"), "filters.pgns")]
+    ids = [_text(v) for v in _as_list(data.get("ids"), "filters.ids")]
+    pgns = [_text(v) for v in _as_list(data.get("pgns"), "filters.pgns")]
     return FilterConfig(direction=direction_str, ids=ids, pgns=pgns)
 
 
@@ -146,3 +212,14 @@ def _as_int(v: object, name: str) -> int:
     if not isinstance(v, int) or isinstance(v, bool):
         raise ValueError(f"{name} は数値で書いてください（16 進数は 0x を付ける）: {v}")
     return v
+
+
+def _as_hex(v: object, name: str) -> int:
+    """0x のない数字は、10 進数か 16 進数か見分けられないため受け付けない。"""
+    if not isinstance(v, _Number) or not v.text.lower().startswith("0x"):
+        raise ValueError(f"{name} は 0x を付けた 16 進数で書いてください（例: 0x{_text(v)}）")
+    return int(v)
+
+
+def _text(v: object) -> str:
+    return v.text if isinstance(v, _Number) else str(v)

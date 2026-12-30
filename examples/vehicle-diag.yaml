@@ -7,6 +7,7 @@
 #
 #   cp examples/vehicle-diag.yaml vehicle-diag.yaml
 #
+#   vehicle-diag diag     --config vehicle-diag.yaml rdbi F190
 #   vehicle-diag live     --config vehicle-diag.yaml
 #   vehicle-diag replay   --config vehicle-diag.yaml examples/sample.log
 #   vehicle-diag send list --config vehicle-diag.yaml
@@ -40,7 +41,28 @@ bitrate: 500000
 
 
 # -----------------------------------------------------------------------------
-# デコード設定  (vehicle-diag live / send list で使用)
+# 診断の接続先  (vehicle-diag diag で使用)
+# -----------------------------------------------------------------------------
+#
+# Ethernet (DoIP) なら ip、CAN なら id を書きます（どちらか一方）。
+# CAN の場合は、上の interface / channel / bitrate で接続します。
+# アドレスと CAN ID は 0x を付けた 16 進数で書きます。
+#
+diag:
+  ip: 127.0.0.1             # ECU の IP アドレス
+  port: 13400
+  source_address: 0x0E00    # テスターの論理アドレス
+  target_address: 0x1000    # ECU の論理アドレス
+
+  # CAN の場合（上の ip を消して、次の行の # を外す）
+  # id: 0x7E0               # リクエストの CAN ID
+  # response_id: 0x7E8      # 応答の CAN ID（多くの場合は省略可）
+
+  timeout: 2.0              # 応答を待つ時間 [秒]
+
+
+# -----------------------------------------------------------------------------
+# デコード設定  (vehicle-diag live / send uds で使用)
 # -----------------------------------------------------------------------------
 decode:
   # uds: true にすると ISO-TP 再組立て + UDS サービスを自動デコードします

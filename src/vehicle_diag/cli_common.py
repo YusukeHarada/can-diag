@@ -29,10 +29,22 @@ def resolve_bus_config(
     bitrate: int | None,
 ) -> VehicleDiagConfig:
     """設定ファイルを読み、オプションの値で上書きする。"""
+    cfg = read_config(config_path)
+    override_bus_config(cfg, interface, channel, bitrate)
+    return cfg
+
+
+def read_config(config_path: Path | None) -> VehicleDiagConfig:
     try:
-        cfg = load_config(config_path) if config_path else VehicleDiagConfig()
+        return load_config(config_path) if config_path else VehicleDiagConfig()
     except ValueError as exc:
         raise click.ClickException(f"{config_path}: {exc}") from exc
+
+
+def override_bus_config(
+    cfg: VehicleDiagConfig, interface: str | None, channel: str | None, bitrate: int | None
+) -> None:
+    """CAN を使う直前に呼ぶ。仮想バスのままなら注意を表示する。"""
     if interface is not None:
         cfg.bus.interface = interface
     elif cfg.bus.interface == "virtual":
@@ -45,4 +57,3 @@ def resolve_bus_config(
         cfg.bus.channel = channel
     if bitrate is not None:
         cfg.bus.bitrate = bitrate
-    return cfg

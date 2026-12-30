@@ -15,6 +15,7 @@ from vehicle_diag.bus import open_bus
 from vehicle_diag.cli_common import bus_options, resolve_bus_config
 from vehicle_diag.cli_diag import EXIT_ERROR, EXIT_NEGATIVE_RESPONSE, diag, simulate
 from vehicle_diag.filter import FrameFilter
+from vehicle_diag.hints import explain
 from vehicle_diag.live import can_msg_to_frame, receive_loop
 from vehicle_diag.log_writer import SUPPORTED_SUFFIXES, open_log_writer
 from vehicle_diag.model import CanFrame, Direction
@@ -93,7 +94,7 @@ def analyze(
             input_file, filt, enable_uds=uds, enable_j1939=j1939_flag, on_warning=_print_warning
         )
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
     click.echo(
@@ -182,7 +183,7 @@ def live(
     try:
         log_writer = open_log_writer(log_file, interface=cfg.bus.interface) if log_file else None
     except ValueError as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
     trace = TraceBuilder(enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
@@ -201,7 +202,7 @@ def live(
         stop_event.set()
         click.echo("\n停止しました", err=True)
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
     finally:
         if log_writer is not None:
@@ -248,7 +249,7 @@ def replay(
             input_file, filt, enable_uds=False, enable_j1939=False, on_warning=_print_warning
         )
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
     if not frames:
@@ -279,7 +280,7 @@ def replay(
         stop_event.set()
         click.echo("\n停止しました", err=True)
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
     click.echo(f"\n再生完了: {len(frames)} フレーム送信", err=True)
@@ -318,7 +319,7 @@ def send_raw(
         hex_str = " ".join(f"{b:02X}" for b in data)
         click.echo(f"送信: {can_id:08X}  {hex_str}")
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
 
@@ -374,7 +375,7 @@ def send_uds(
             except TimeoutError as exc:
                 timed_out = exc
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
     if rows:
@@ -383,7 +384,7 @@ def send_uds(
         if not rows and is_response_suppressed(data):
             click.echo("(応答抑制)")
             return
-        click.echo(str(timed_out), err=True)
+        click.echo(explain(timed_out), err=True)
         sys.exit(EXIT_ERROR)
     if rows[-1].raw_data[:1] == bytes([NEGATIVE_RESPONSE_SID]):
         sys.exit(EXIT_NEGATIVE_RESPONSE)
@@ -426,7 +427,7 @@ def send_j1939(
             send_raw_frame(bus, can_id, data)
         click.echo(f"送信: {can_id:08X}  {hex_str}  (PGN={pgn:04X} SA={sa:02X} DA={da:02X})")
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
 
 
@@ -476,7 +477,7 @@ def send_list(
         stop_event.set()
         click.echo("\n停止しました", err=True)
     except Exception as exc:
-        click.echo(f"エラー: {exc}", err=True)
+        click.echo(f"エラー: {explain(exc)}", err=True)
         sys.exit(1)
     finally:
         stop_event.set()

@@ -11,6 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from vehicle_diag.bus import open_bus
@@ -25,12 +26,18 @@ def app() -> QApplication:
     return QApplication.instance() or QApplication([])
 
 
+def ini(folder: Path) -> QSettings:
+    return QSettings(str(folder / "settings.ini"), QSettings.Format.IniFormat)
+
+
 @pytest.fixture
-def window(app: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[MainWindow]:
+def window(
+    app: QApplication, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[MainWindow]:
     dialogs: list[str] = []
     for name in ("warning", "critical"):
         monkeypatch.setattr(QMessageBox, name, lambda _p, _t, text: dialogs.append(text))
-    w = MainWindow()
+    w = MainWindow(ini(tmp_path))
     w.dialogs = dialogs
     w._channel_edit.setText(CHANNEL)
     w.show()
@@ -190,11 +197,35 @@ def test_diag_connection_error(window: MainWindow) -> None:
     tab._connect_btn.click()
     wait_for(tab._connect_btn.isEnabled)
     assert "接続できません" in tab._log_view.toPlainText()
+    assert "確認: IP アドレスとポート" in tab._log_view.toPlainText()
 
 
 def test_bus_error_returns_to_disconnected(window: MainWindow) -> None:
     window._iface_combo.setCurrentText("no_such_interface")
     window._start_btn.click()
     wait_for(window._start_btn.isEnabled)
-    assert window.dialogs
+    assert "確認: interface の名前" in window.dialogs[0]
     assert window._status_label.text() == "切断"
+
+
+def test_inputs_are_restored(window: MainWindow, tmp_path: Path) -> None:
+    window._iface_combo.setCurrentText("my_driver")
+    window._bitrate_spin.setValue(250_000)
+    tab = window._diag_tab
+    tab._kind.setCurrentIndex(1)
+    tab._ip.setText("192.168.0.10")
+    tab._timeout.setValue(3.5)
+    tab._write_data_edit.setText("01")
+    window.close()
+    settings = ini(tmp_path)
+    settings.setValue("diag/port", "broken")
+
+    again = MainWindow(settings)
+    assert again._iface_combo.currentText() == "my_driver"
+    assert again._channel_edit.text() == CHANNEL
+    assert again._bitrate_spin.value() == 250_000
+    tab = again._diag_tab
+    assert tab._kind.currentIndex() == 1
+    assert (tab._ip.text(), tab._port.value(), tab._timeout.value()) == ("192.168.0.10", 13400, 3.5)
+    assert tab._write_data_edit.text() == ""
+    again.close()
