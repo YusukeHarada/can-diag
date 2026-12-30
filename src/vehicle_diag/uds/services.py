@@ -42,6 +42,15 @@ class ServiceResult:
     def nrc_name(self) -> str:
         return "" if self.nrc is None else NRC_NAMES.get(self.nrc, "unknown")
 
+    def describe(self) -> str:
+        """画面に表示する結果の内容。表示するものがなければ空文字列。"""
+        if self.nrc is not None:
+            return f"NRC=0x{self.nrc:02X} ({self.nrc_name})"
+        return self._detail() if self.raw else "(応答抑制)"
+
+    def _detail(self) -> str:
+        return ""
+
 
 @dataclass(frozen=True)
 class SessionResult(ServiceResult):
@@ -49,10 +58,16 @@ class SessionResult(ServiceResult):
     p2_ms: int | None = None
     p2_star_ms: int | None = None
 
+    def _detail(self) -> str:
+        return "" if self.p2_ms is None else f"P2={self.p2_ms}ms  P2*={self.p2_star_ms}ms"
+
 
 @dataclass(frozen=True)
 class ReadDataResult(ServiceResult):
     data: bytes = b""
+
+    def _detail(self) -> str:
+        return f"Data={self.data.hex(' ').upper()}"
 
 
 @dataclass(frozen=True)
@@ -65,10 +80,17 @@ class DtcRecord:
 class ReadDtcResult(ServiceResult):
     records: tuple[DtcRecord, ...] = ()
 
+    def _detail(self) -> str:
+        lines = [f"      DTC=0x{r.dtc:06X}  status=0x{r.status:02X}" for r in self.records]
+        return "\n".join([f"件数={len(self.records)}", *lines])
+
 
 @dataclass(frozen=True)
 class RoutineResult(ServiceResult):
     status_record: bytes = b""
+
+    def _detail(self) -> str:
+        return f"Status={self.status_record.hex(' ').upper() or '-'}"
 
 
 # --- リクエスト生成 ---------------------------------------------------------

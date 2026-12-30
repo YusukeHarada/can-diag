@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import can
 
 from vehicle_diag.addressing import CAN_ID_MAX, is_extended_id, response_filter
-from vehicle_diag.bus import open_bus
-from vehicle_diag.config import BusConfig
 from vehicle_diag.sender import recv_isotp_response, send_isotp
 from vehicle_diag.transport import Transport
 
@@ -14,13 +14,16 @@ from vehicle_diag.transport import Transport
 class CanTransport(Transport):
     """
     Args:
-        bus_config:  CAN インターフェースの設定
+        open_bus:    CAN バスを開く関数。connect() のたびに呼び、disconnect() で閉じる
         request_id:  リクエストの CAN ID。0x7FF 以下なら 11-bit で送信する
         response_id: 応答の CAN ID。省略時は request_id から導出する
     """
 
     def __init__(
-        self, bus_config: BusConfig, request_id: int, response_id: int | None = None
+        self,
+        open_bus: Callable[[], can.BusABC],
+        request_id: int,
+        response_id: int | None = None,
     ) -> None:
         for can_id in (request_id, response_id or 0):
             if not 0 <= can_id <= CAN_ID_MAX:
@@ -29,15 +32,14 @@ class CanTransport(Transport):
             raise ValueError(
                 f"応答の CAN ID を 0x{request_id:X} から決定できません。明示的に指定してください"
             )
-        self._config = bus_config
+        self._open_bus = open_bus
         self._request_id = request_id
         self._response_id = response_id
         self._bus: can.BusABC | None = None
 
     def connect(self) -> None:
-        cfg = self._config
         try:
-            self._bus = open_bus(cfg.interface, cfg.channel, cfg.bitrate)
+            self._bus = self._open_bus()
         except (can.CanError, ImportError) as exc:  # ImportError: ドライバのパッケージが未導入
             raise ConnectionError(f"CAN: 接続できません: {exc}") from exc
 

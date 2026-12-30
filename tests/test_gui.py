@@ -1,0 +1,198 @@
+"""GUI のテスト。画面を出さずに、実際の操作の流れでシミュレータと通信する。"""
+
+import os
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from vehicle_diag.bus import open_bus
+from vehicle_diag.gui.app import MainWindow
+from vehicle_diag.simulator import CanSimulator, DoIPSimulator
+
+CHANNEL = "78"
+
+
+@pytest.fixture(scope="module")
+def app() -> QApplication:
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def window(app: QApplication, monkeypatch: pytest.MonkeyPatch) -> Iterator[MainWindow]:
+    dialogs: list[str] = []
+    for name in ("warning", "critical"):
+        monkeypatch.setattr(QMessageBox, name, lambda _p, _t, text: dialogs.append(text))
+    w = MainWindow()
+    w.dialogs = dialogs
+    w._channel_edit.setText(CHANNEL)
+    w.show()
+    yield w
+    w.close()
+
+
+@pytest.fixture
+def can_ecu() -> Iterator[CanSimulator]:
+    with open_bus("virtual", CHANNEL, 500000) as bus:
+        sim = CanSimulator(bus, 0x18DADAF9, pending=1)
+        thread = threading.Thread(target=sim.serve_forever)
+        thread.start()
+        yield sim
+        sim.stop()
+        thread.join()
+
+
+@pytest.fixture
+def doip_ecu() -> Iterator[DoIPSimulator]:
+    sim = DoIPSimulator(port=0)
+    thread = threading.Thread(target=sim.serve_forever)
+    thread.start()
+    yield sim
+    sim.stop()
+    thread.join()
+
+
+def wait_for(condition: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "待っていた状態になりません"
+        QApplication.processEvents()
+        time.sleep(0.005)
+
+
+def start_can(w: MainWindow) -> None:
+    w._start_btn.click()
+    wait_for(lambda: w._status_label.text().startswith("接続中"))
+
+
+def trace_text(w: MainWindow) -> str:
+    table = w._trace_tab._table
+    return "\n".join(
+        " ".join(table.item(r, c).text() for c in range(table.columnCount()))
+        for r in range(table.rowCount())
+    )
+
+
+def run_service(w: MainWindow, prefix: str) -> str:
+    tab = w._diag_tab
+    combo = tab._service_combo
+    names = [combo.itemText(i) for i in range(combo.count())]
+    combo.setCurrentIndex(next(i for i, name in enumerate(names) if name.startswith(prefix)))
+    wait_for(tab._run_btn.isEnabled)
+    tab._log_view.clear()
+    tab._run_btn.click()
+    wait_for(lambda: not tab._runner.busy)
+    return tab._log_view.toPlainText()
+
+
+def test_send_tab_needs_connection(window: MainWindow) -> None:
+    window._send_tab._send_btn.click()
+    assert "接続してから" in window.dialogs[0]
+
+
+def test_send_tab_uds(window: MainWindow, can_ecu: CanSimulator) -> None:
+    start_can(window)
+    tab = window._send_tab
+    tab._type_combo.setCurrentIndex(1)
+    tab._send_btn.click()
+    assert not tab._send_btn.isEnabled()
+    wait_for(tab._send_btn.isEnabled)
+    log = tab._resp_log.toPlainText()
+    assert "requestCorrectlyReceivedResponsePending" in log
+    assert "DID=0xF190" in log
+    wait_for(lambda: "18DAF9DA" in trace_text(window))
+    assert "TX 18DADAF9" in trace_text(window)
+
+
+def test_send_tab_raw_and_j1939(window: MainWindow) -> None:
+    with open_bus("virtual", CHANNEL, 500000) as peer:
+        start_can(window)
+        tab = window._send_tab
+        tab._raw_id.setText("123")
+        tab._raw_standard.setChecked(True)
+        tab._send_btn.click()
+        wait_for(tab._send_btn.isEnabled)
+        tab._type_combo.setCurrentIndex(2)
+        tab._send_btn.click()
+        wait_for(tab._send_btn.isEnabled)
+        raw, j1939 = peer.recv(1), peer.recv(1)
+    assert (raw.arbitration_id, raw.is_extended_id) == (0x123, False)
+    assert j1939.arbitration_id == 0x18DADAF9
+    tab._j1939_pgn.setText("ZZ")
+    tab._send_btn.click()
+    assert "入力値が不正" in tab._resp_log.toPlainText()
+
+
+def test_diag_on_can(window: MainWindow, can_ecu: CanSimulator) -> None:
+    tab = window._diag_tab
+    tab._connect_btn.click()
+    assert "ツールバー" in tab._log_view.toPlainText()
+    start_can(window)
+    tab._connect_btn.click()
+    assert "Data=53 49 4D" in run_service(window, "0x22")
+    window._stop_btn.click()
+    wait_for(lambda: tab._status.text() == "未接続")
+    assert not tab._run_btn.isEnabled()
+    wait_for(window._start_btn.isEnabled)
+
+
+def test_diag_all_services_on_doip(
+    window: MainWindow, doip_ecu: DoIPSimulator, tmp_path: Path
+) -> None:
+    tab = window._diag_tab
+    log_file = tmp_path / "uds.jsonl"
+    tab._kind.setCurrentIndex(1)
+    tab._port.setValue(doip_ecu.port)
+    tab._log_path.setText(str(log_file))
+    tab._connect_btn.click()
+
+    tab._session_type.setCurrentIndex(2)
+    assert "P2*=5000ms" in run_service(window, "0x10")
+    assert doip_ecu.ecu.dids[0xF186] == b"\x03"
+    assert "DTC=0x012345" in run_service(window, "0x19")
+    tab._write_data_edit.setText("4E 45 57")
+    assert "[OK]" in run_service(window, "0x2E")
+    assert "Data=4E 45 57" in run_service(window, "0x22")
+    assert "[OK]" in run_service(window, "0x31")
+    assert "[OK]" in run_service(window, "0x3E")
+    assert "[OK]" in run_service(window, "0x14")
+    assert "[OK]" in run_service(window, "0x11")
+    tab._read_did.setText("9999")
+    assert "[NRC]" in run_service(window, "0x22")
+    tab._read_did.setText("XX")
+    assert "16 進数" in run_service(window, "0x22")
+
+    tab._keep_alive.setChecked(True)
+    tab._keep_alive_timer.setInterval(10)
+    wait_for(lambda: '"3E 80"' in log_file.read_text(encoding="utf-8"))
+    tab._keep_alive.setChecked(False)
+    wait_for(tab._disconnect_btn.isEnabled)
+    tab._disconnect_btn.click()
+    assert tab._status.text() == "未接続"
+
+
+def test_diag_connection_error(window: MainWindow) -> None:
+    sim = DoIPSimulator(port=0)
+    sim.stop()
+    sim.serve_forever()
+    tab = window._diag_tab
+    tab._kind.setCurrentIndex(1)
+    tab._port.setValue(sim.port)
+    tab._connect_btn.click()
+    wait_for(tab._connect_btn.isEnabled)
+    assert "接続できません" in tab._log_view.toPlainText()
+
+
+def test_bus_error_returns_to_disconnected(window: MainWindow) -> None:
+    window._iface_combo.setCurrentText("no_such_interface")
+    window._start_btn.click()
+    wait_for(window._start_btn.isEnabled)
+    assert window.dialogs
+    assert window._status_label.text() == "切断"
