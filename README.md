@@ -654,6 +654,8 @@ vehicle-diag diag --interface udp_multicast --channel 239.74.163.2 --id 7E0 rdbi
 | ルーチン | `0201` / `FF00` |
 | DTC | `012345`（status 08）、`00ABCD`（status 09） |
 
+実際の ECU につなぐ前に決めること・調べることは、[UDS 通信仕様 記入シート](docs/uds-spec-sheet.md)にまとめています。
+
 ---
 
 ## 設定ファイル（YAML）
