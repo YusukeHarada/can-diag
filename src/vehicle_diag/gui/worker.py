@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from typing import Unpack
 
 import can
 from PySide6.QtCore import QObject, Signal
 
-from vehicle_diag.bus import open_bus
+from vehicle_diag.bus import VectorOptions, open_bus
 from vehicle_diag.hints import explain
 from vehicle_diag.live import can_msg_to_frame
 from vehicle_diag.shared_bus import SharedBus
@@ -22,11 +23,14 @@ class BusWorker(QObject):
     error_occurred = Signal(str)
     stopped = Signal()
 
-    def __init__(self, interface: str, channel: str | int, bitrate: int) -> None:
+    def __init__(
+        self, interface: str, channel: str | int, bitrate: int, **vector: Unpack[VectorOptions]
+    ) -> None:
         super().__init__()
         self._interface = interface
         self._channel = channel
         self._bitrate = bitrate
+        self._vector = vector
         self._stop_event = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
 
@@ -44,7 +48,7 @@ class BusWorker(QObject):
 
     def _run(self) -> None:
         try:
-            with open_bus(self._interface, self._channel, self._bitrate) as bus:
+            with open_bus(self._interface, self._channel, self._bitrate, **self._vector) as bus:
                 shared = SharedBus(bus, self._on_message)
                 try:
                     self.connected.emit(shared)

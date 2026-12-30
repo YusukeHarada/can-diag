@@ -12,7 +12,7 @@ import click
 from vehicle_diag import __version__
 from vehicle_diag.addressing import is_extended_id, response_filter
 from vehicle_diag.bus import open_bus
-from vehicle_diag.cli_common import bus_options, resolve_bus_config
+from vehicle_diag.cli_common import BusOptions, bus_options, resolve_bus_config
 from vehicle_diag.cli_diag import EXIT_ERROR, EXIT_NEGATIVE_RESPONSE, diag, simulate
 from vehicle_diag.filter import FrameFilter
 from vehicle_diag.hints import explain
@@ -123,14 +123,7 @@ def analyze(
 # ---------------------------------------------------------------------------
 
 @main.command()
-@click.option(
-    "--config", "config_path",
-    type=click.Path(exists=True, path_type=Path),
-    default=None, help="設定ファイル (YAML)",
-)
-@click.option("--interface", default=None, help="CANインターフェース (virtual/pcan/kvaser)")
-@click.option("--channel", default=None, help="チャンネル (例: 0, PCAN_USBBUS1)")
-@click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")
+@bus_options
 @click.option("--uds/--no-uds", "uds_flag", default=None, help="UDSデコードを有効にする")
 @click.option("--j1939/--no-j1939", "j1939_flag", default=None, help="J1939デコードを有効にする")
 @click.option("--filter-id", "filter_ids", multiple=True, help="CAN IDフィルタ (hex)")
@@ -146,10 +139,7 @@ def analyze(
     help=f"受信ログの保存先ファイル (対応拡張子: {', '.join(SUPPORTED_SUFFIXES)})",
 )
 def live(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     uds_flag: bool | None,
     j1939_flag: bool | None,
     filter_ids: tuple[str, ...],
@@ -157,7 +147,7 @@ def live(
     log_file: Path | None,
 ) -> None:
     """リアルタイムでCANフレームを受信してデコード表示する。"""
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
     if uds_flag is not None:
         cfg.decode.uds = uds_flag
     if j1939_flag is not None:
@@ -196,7 +186,9 @@ def live(
         _print_trace_row(trace.add(frame))
 
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             receive_loop(bus, on_frame, stop_event)
     except KeyboardInterrupt:
         stop_event.set()
@@ -215,14 +207,7 @@ def live(
 
 @main.command()
 @click.argument("input_file", type=click.Path(exists=True, path_type=Path))
-@click.option(
-    "--config", "config_path",
-    type=click.Path(exists=True, path_type=Path),
-    default=None, help="設定ファイル (YAML)",
-)
-@click.option("--interface", default=None, help="CANインターフェース")
-@click.option("--channel", default=None, help="チャンネル")
-@click.option("--bitrate", type=int, default=None, help="ビットレート [bps]")
+@bus_options
 @click.option("--speed", type=float, default=1.0, show_default=True,
               help="再生速度倍率 (例: 2.0 = 2倍速)")
 @click.option("--filter-id", "filter_ids", multiple=True, help="送信する CAN ID フィルタ (hex)")
@@ -230,17 +215,14 @@ def live(
 @click.option("--j1939/--no-j1939", "j1939_flag", default=True, help="J1939デコード表示")
 def replay(
     input_file: Path,
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     speed: float,
     filter_ids: tuple[str, ...],
     uds_flag: bool,
     j1939_flag: bool,
 ) -> None:
     """CANログファイルをタイムスタンプ順に再生して送信する。"""
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
 
     filt = _build_filter(filter_ids, (), None, None, None)
 
@@ -273,7 +255,9 @@ def replay(
         _print_trace_row(trace.add(frame))
 
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             replay_frames(bus, frames, delays, speed=speed, on_send=on_send,
                           stop_event=stop_event)
     except KeyboardInterrupt:
@@ -301,20 +285,19 @@ def send() -> None:
 @click.option("--standard", is_flag=True, default=False, help="11-bit 標準フレームとして送信")
 @click.argument("data_hex", nargs=-1, required=True)
 def send_raw(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     can_id_hex: str,
     standard: bool,
     data_hex: tuple[str, ...],
 ) -> None:
     """生の CAN フレームを送信する。DATA: 送信バイト列 (hex, 例: 01 02 03)"""
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
     can_id = int(can_id_hex, 16)
     data = bytes(int(b, 16) for b in data_hex)
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             send_raw_frame(bus, can_id, data, is_extended=not standard)
         hex_str = " ".join(f"{b:02X}" for b in data)
         click.echo(f"送信: {can_id:08X}  {hex_str}")
@@ -333,10 +316,7 @@ def send_raw(
               help="応答待ちタイムアウト [s]")
 @click.argument("data_hex", nargs=-1, required=True)
 def send_uds(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     can_id_hex: str,
     response_id_hex: str | None,
     timeout_s: float,
@@ -348,7 +328,7 @@ def send_uds(
 
     終了コード: 0=肯定応答、1=エラー・応答なし、2=否定応答
     """
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
     can_id = int(can_id_hex, 16)
     response_id = int(response_id_hex, 16) if response_id_hex is not None else None
     if response_filter(can_id, response_id) is None:
@@ -363,7 +343,9 @@ def send_uds(
     rows: list[TraceRow] = []
     timed_out: TimeoutError | None = None
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             send_isotp(bus, can_id, data, response_id=response_id, is_extended=extended)
             click.echo(f"送信: {can_id:08X}  {hex_str}")
             try:
@@ -398,10 +380,7 @@ def send_uds(
 @click.option("--priority", type=int, default=6, show_default=True, help="優先度 (0-7)")
 @click.argument("data_hex", nargs=-1, required=True)
 def send_j1939(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     pgn_hex: str,
     sa_hex: str,
     da_hex: str,
@@ -409,7 +388,7 @@ def send_j1939(
     data_hex: tuple[str, ...],
 ) -> None:
     """J1939 フレームを送信する (PGN/SA/DA から CAN ID を自動計算)。DATA: 送信バイト列 (hex)"""
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
     pgn = int(pgn_hex, 16)
     sa = int(sa_hex, 16)
     da = int(da_hex, 16)
@@ -423,7 +402,9 @@ def send_j1939(
     can_id = build_j1939_can_id(priority, pgn, sa)
     hex_str = " ".join(f"{b:02X}" for b in data)
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             send_raw_frame(bus, can_id, data)
         click.echo(f"送信: {can_id:08X}  {hex_str}  (PGN={pgn:04X} SA={sa:02X} DA={da:02X})")
     except Exception as exc:
@@ -436,15 +417,12 @@ def send_j1939(
 @click.option("--uds/--no-uds", "uds_flag", default=True, help="UDS デコード表示")
 @click.option("--j1939/--no-j1939", "j1939_flag", default=True, help="J1939 デコード表示")
 def send_list(
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     uds_flag: bool,
     j1939_flag: bool,
 ) -> None:
     """設定ファイルのメッセージ一覧から選択して送信する対話モード。"""
-    cfg = resolve_bus_config(config_path, interface, channel, bitrate)
+    cfg = resolve_bus_config(bus_opts)
 
     if not cfg.messages:
         click.echo("メッセージが設定されていません。--config でYAMLファイルを指定してください。",
@@ -467,7 +445,9 @@ def send_list(
         _print_trace_row(trace.add(frame))
 
     try:
-        with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
+        with open_bus(
+            cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate, **cfg.bus.vector_options()
+        ) as bus:
             recv_thread = threading.Thread(
                 target=receive_loop, args=(bus, on_frame, stop_event), daemon=True
             )

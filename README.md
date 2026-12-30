@@ -142,6 +142,7 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
    |------------|--------------|-----------------|-----------|
    | PEAK PCAN-USB | `pcan` | `PCAN_USBBUS1` | PCAN ドライバ、`pip install ".[pcan]"` |
    | Kvaser | `kvaser` | `0` | Kvaser ドライバ、`pip install ".[kvaser]"` |
+   | Vector VN1610 / VN1630 など（Windows） | `vector` | `0`（CAN 1） | Vector のドライバと XL Driver Library |
    | SocketCAN（Linux） | `socketcan` | `can0` | `sudo ip link set can0 up type can bitrate 500000` |
 
 2. 受信だけで、接続と通信速度が正しいことを確かめる（フレームが流れれば正常）
@@ -155,6 +156,22 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
    ```bash
    vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --bitrate 500000 --id 7E0 rdbi F190
    ```
+
+#### Vector の機器を使う場合
+
+次のどちらかの方法で機器を選びます。`--channel` は `0` が CAN 1、`1` が CAN 2 です。
+
+- **シリアル番号で選ぶ**: `--serial` に、Vector Hardware Config に表示される番号を指定する（割り当ての設定は不要）
+
+  ```bash
+  vehicle-diag live --interface vector --serial 12345 --channel 0 --bitrate 500000
+  ```
+
+- **割り当てで選ぶ**: Vector Hardware Config でアプリケーション「CANalyzer」のチャンネルに機器を割り当て、`--serial` を付けずに実行する。別のアプリケーション名を使う場合は `--app-name` で指定する
+
+GUI では、`interface` で `vector` を選ぶとシリアル番号の欄が表示されます。アプリケーション名は指定できず、「CANalyzer」の割り当てを使います。
+
+CANoe / CANalyzer と同時に使う場合は、通信速度を同じにしてください。CAN FD には対応していません。Vector の機器では、実機での動作をまだ確認していません。
 
 ### Ethernet (DoIP)
 
@@ -344,9 +361,10 @@ vehicle-diag live [OPTIONS]
 | オプション | 説明 |
 |-----------|------|
 | `--config PATH` | 設定ファイル（YAML） |
-| `--interface TEXT` | CAN インターフェース（`pcan` / `kvaser` / `socketcan` / `udp_multicast` / `virtual`） |
+| `--interface TEXT` | CAN インターフェース（`pcan` / `kvaser` / `vector` / `socketcan` / `udp_multicast` / `virtual`） |
 | `--channel TEXT` | チャンネル（例: `0`, `PCAN_USBBUS1`） |
 | `--bitrate INTEGER` | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--uds / --no-uds` | UDS デコード表示 |
 | `--j1939 / --no-j1939` | J1939 デコード表示 |
 | `--filter-id TEXT` | CAN ID フィルタ（複数指定可） |
@@ -401,6 +419,7 @@ vehicle-diag replay [OPTIONS] INPUT_FILE
 | `--interface TEXT` | — | CAN インターフェース |
 | `--channel TEXT` | — | チャンネル |
 | `--bitrate INTEGER` | — | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | — | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--speed FLOAT` | `1.0` | 再生速度倍率（`2.0` = 2倍速） |
 | `--filter-id TEXT` | — | 送信する CAN ID フィルタ（複数指定可） |
 | `--uds / --no-uds` | — | UDS デコード表示 |
@@ -436,6 +455,7 @@ vehicle-diag send raw [OPTIONS] DATA_HEX...
 | `--interface TEXT` | CAN インターフェース |
 | `--channel TEXT` | チャンネル |
 | `--bitrate INTEGER` | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--id TEXT` | CAN ID（hex）**必須** |
 | `--standard` | 11-bit 標準フレームとして送信（省略時は 29-bit 拡張） |
 
@@ -465,6 +485,7 @@ vehicle-diag send uds [OPTIONS] DATA_HEX...
 | `--interface TEXT` | — | CAN インターフェース |
 | `--channel TEXT` | — | チャンネル |
 | `--bitrate INTEGER` | — | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | — | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--id TEXT` | — | 送信先 CAN ID（hex）**必須**。`7FF` 以下なら 11-bit で送信 |
 | `--response-id TEXT` | 自動 | 応答の CAN ID（hex）。`--id` が `18DA` / `18DB` 形式か `7E0`〜`7E7` / `7DF` なら自動で決まる。それ以外の ID では指定を推奨 |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
@@ -512,6 +533,7 @@ vehicle-diag send j1939 [OPTIONS] DATA_HEX...
 | `--interface TEXT` | — | CAN インターフェース |
 | `--channel TEXT` | — | チャンネル |
 | `--bitrate INTEGER` | — | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | — | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--pgn TEXT` | — | PGN（hex）**必須** |
 | `--sa TEXT` | — | Source Address（hex）**必須** |
 | `--da TEXT` | — | Destination Address（hex）**必須** |
@@ -561,6 +583,7 @@ vehicle-diag send list [OPTIONS]
 | `--interface TEXT` | CAN インターフェース |
 | `--channel TEXT` | チャンネル |
 | `--bitrate INTEGER` | ビットレート [bps] |
+| `--app-name TEXT` / `--serial INTEGER` | [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--uds / --no-uds` | UDS デコード表示 |
 | `--j1939 / --no-j1939` | J1939 デコード表示 |
 
@@ -615,6 +638,7 @@ vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 | `--id HEX` | — | [CAN] リクエストの CAN ID。`7FF` 以下なら 11-bit で送信 |
 | `--response-id HEX` | 自動 | [CAN] 応答の CAN ID。下表の形式以外では必須 |
 | `--interface` / `--channel` / `--bitrate` | `virtual` / `0` / `500000` | [CAN] 接続する CAN バス |
+| `--app-name TEXT` / `--serial INTEGER` | — | [CAN] [Vector の機器](#vector-の機器を使う場合)の選択 |
 | `--config PATH` | — | [CAN] 設定ファイル（YAML）。接続先の指定に使う |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
 | `--log-file PATH` | — | 送受信ログの追記先（JSON Lines） |
@@ -772,9 +796,10 @@ cp examples/vehicle-diag.yaml vehicle-diag.yaml
 
 ```yaml
 # バス接続
-interface: virtual   # pcan / kvaser / socketcan など
+interface: virtual   # pcan / kvaser / vector / socketcan など
 channel: 0
 bitrate: 500000
+# serial: 12345       # vector の場合だけ。app_name も指定できる
 
 # 診断の接続先（diag 用）。ip (DoIP) か id (CAN) のどちらか一方
 diag:
