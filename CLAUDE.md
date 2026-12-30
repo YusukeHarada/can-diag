@@ -67,16 +67,6 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 - python-can の `virtual` は同じプロセス内でしか通信できない。プロセス間の確認には `udp_multicast` を使う。
 - J1939 は PF < 0xF0 なら PGN の下位 8 ビットが宛先、0xF0 以上ならブロードキャスト。
 
-## 統合の進捗
+## 経緯
 
-uds-client と uds-diag-tool-sub を本リポジトリへ統合している。
-
-| 段階 | 内容 | 状態 |
-|------|------|------|
-| 1 | UDS 応答処理の修正、SID / NRC 定義の集約 | 完了 |
-| — | can-diag から vehicle-diag へ改名 | 完了 |
-| 2 | DoIP・診断サービス・シミュレータの移行 | 完了 |
-| 3 | 診断サービスを CAN (ISO-TP) でも使えるようにする | 完了 |
-| 4 | CSV 一括実行と入力チェックの移行 | 完了 |
-| 5 | GUI に診断タブを追加、送信タブの不具合修正 | 完了 |
-| 6 | 旧リポジトリに移行先を記載してアーカイブ | 未着手 |
+can-diag を改名し、uds-client（DoIP 診断・GUI・シミュレータ）と uds-diag-tool-sub（CSV 一括実行・入力チェック）を統合したもの。旧リポジトリは開発を終了している。旧コマンドとの対応は README の「旧ツールからの移行」を参照。

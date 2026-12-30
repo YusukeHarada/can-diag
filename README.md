@@ -15,7 +15,7 @@
 | J1939 | 対応 | — |
 | GUI | 対応 | 診断のみ |
 
-[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能を、このリポジトリへ順次統合しています。
+[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能は、このリポジトリに統合しました。コマンドの対応は[旧ツールからの移行](#旧ツールからの移行)を参照してください。
 
 ---
 
