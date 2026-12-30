@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 import can
+
+from can_diag.addressing import IdFilter, flow_control_id, response_filter
 
 
 def build_j1939_can_id(priority: int, pgn: int, sa: int) -> int:
@@ -62,16 +65,42 @@ def send_raw_frame(
     bus.send(msg)
 
 
+def _recv_matching(
+    bus: can.BusABC,
+    timeout: float,
+    id_filter: IdFilter | None,
+    accept: Callable[[can.Message], bool] = lambda _msg: True,
+) -> can.Message | None:
+    """条件に合うフレームを待つ。無関係なフレームが流れ続けても timeout 秒で打ち切る。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = max(0.0, deadline - time.monotonic())
+        msg = bus.recv(timeout=remaining)
+        if msg is None:
+            return None
+        if (
+            not msg.is_error_frame
+            and msg.data
+            and (id_filter is None or id_filter.match(msg.arbitration_id))
+            and accept(msg)
+        ):
+            return msg
+        if remaining == 0.0:
+            return None
+
+
 def send_isotp(
     bus: can.BusABC,
     can_id: int,
     data: bytes,
     fc_timeout: float = 2.0,
+    response_id: int | None = None,
 ) -> None:
     """ISO-TP フレーム列を送信する。
 
     マルチフレーム送信時は ECU からの Flow Control (FC) を待ち、
     BlockSize / STmin を守って Consecutive Frame を送出する。
+    FC の送信元 ID は response_id、省略時は can_id から導出した ID で確認する。
     """
     frames = build_isotp_frames(data)
 
@@ -82,12 +111,13 @@ def send_isotp(
     # --- マルチフレーム送信 ---
     send_raw_frame(bus, can_id, frames[0])  # First Frame
 
+    fc_filter = response_filter(can_id, response_id)
     cf_frames = frames[1:]
     cf_idx = 0
 
     while cf_idx < len(cf_frames):
         # Flow Control を待つ
-        fc = bus.recv(timeout=fc_timeout)
+        fc = _recv_matching(bus, fc_timeout, fc_filter)
         if fc is None:
             raise TimeoutError("ISO-TP Flow Control フレームの受信タイムアウト")
 
@@ -100,7 +130,7 @@ def send_isotp(
         fs = fc.data[0] & 0x0F   # Flow Status: 0=CTS, 1=Wait, 2=Overflow
         if fs == 1:
             # Wait: FC を再受信
-            fc = bus.recv(timeout=fc_timeout)
+            fc = _recv_matching(bus, fc_timeout, fc_filter)
             if fc is None:
                 raise TimeoutError("ISO-TP Flow Control (Wait 後) の受信タイムアウト")
             fs = fc.data[0] & 0x0F
@@ -127,67 +157,71 @@ def recv_isotp_response(
     fc_can_id: int,
     timeout: float = 2.0,
     is_extended: bool = True,
+    response_id: int | None = None,
 ) -> can.Message | None:
     """ISO-TP 応答を受信して再組立てした can.Message を返す。
 
     Single Frame は即返す。First Frame の場合は Flow Control を送信して
     全 Consecutive Frame を受信・再組立てしてから返す。
+    応答以外の CAN ID のフレームと、応答の先頭になり得ないフレームは読み飛ばす。
 
     Args:
         bus:        CAN バス
         fc_can_id:  Flow Control 送信先 CAN ID（通常はリクエスト送信元 ID と同じ）
-        timeout:    1フレームあたりの受信タイムアウト [s]
+        timeout:    応答フレーム1枚あたりの受信タイムアウト [s]
         is_extended: FC フレームを拡張フレームとして送信するか
+        response_id: 応答の CAN ID。省略時は fc_can_id から導出し、
+                     導出できない場合は CAN ID を確認しない
     """
-    msg = bus.recv(timeout=timeout)
+    msg = _recv_matching(
+        bus,
+        timeout,
+        response_filter(fc_can_id, response_id),
+        lambda m: (m.data[0] & 0xF0) in (0x00, 0x10),  # SF / FF
+    )
     if msg is None:
         return None
 
-    pci_type = (msg.data[0] & 0xF0)
-
-    if pci_type == 0x00:
+    if (msg.data[0] & 0xF0) == 0x00:
         # Single Frame
         length = msg.data[0] & 0x0F
-        return can.Message(
-            arbitration_id=msg.arbitration_id,
-            data=bytes(msg.data[1 : 1 + length]),
-            is_extended_id=msg.is_extended_id,
-        )
+        return _with_payload(msg, bytes(msg.data[1 : 1 + length]))
 
-    if pci_type == 0x10:
-        # First Frame — FC を送信して CF を収集
-        total_len = ((msg.data[0] & 0x0F) << 8) | msg.data[1]
-        buf = bytearray(msg.data[2:8])
+    # First Frame — FC を送信して CF を収集
+    total_len = ((msg.data[0] & 0x0F) << 8) | msg.data[1]
+    buf = bytearray(msg.data[2:8])
 
-        # Flow Control: ContinueToSend, BlockSize=0, STmin=0
-        fc_frame = can.Message(
-            arbitration_id=fc_can_id,
-            data=bytes([0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
-            is_extended_id=is_extended,
-        )
-        bus.send(fc_frame)
+    # Flow Control: ContinueToSend, BlockSize=0, STmin=0
+    fc_frame = can.Message(
+        arbitration_id=flow_control_id(fc_can_id, msg.arbitration_id),
+        data=bytes([0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]),
+        is_extended_id=is_extended,
+    )
+    bus.send(fc_frame)
 
-        sn_expected = 1
-        while len(buf) < total_len:
-            cf = bus.recv(timeout=timeout)
-            if cf is None:
-                return None  # タイムアウト
-            if (cf.data[0] & 0xF0) != 0x20:
-                continue  # CF 以外のフレームは読み飛ばす
-            sn = cf.data[0] & 0x0F
-            if sn != (sn_expected & 0x0F):
-                return None  # シーケンス番号不一致
-            buf.extend(cf.data[1:])
-            sn_expected += 1
+    sender = IdFilter(msg.arbitration_id)
+    sn_expected = 1
+    while len(buf) < total_len:
+        cf = _recv_matching(bus, timeout, sender, lambda m: (m.data[0] & 0xF0) == 0x20)
+        if cf is None:
+            return None  # タイムアウト
+        if (cf.data[0] & 0x0F) != (sn_expected & 0x0F):
+            return None  # シーケンス番号不一致
+        buf.extend(cf.data[1:])
+        sn_expected += 1
 
-        return can.Message(
-            arbitration_id=msg.arbitration_id,
-            data=bytes(buf[:total_len]),
-            is_extended_id=msg.is_extended_id,
-        )
+    return _with_payload(msg, bytes(buf[:total_len]))
 
-    # SF/FF 以外（FC 等）はそのまま返す
-    return msg
+
+def _with_payload(msg: can.Message, payload: bytes) -> can.Message:
+    """msg の ID・時刻・方向を引き継ぎ、データを UDS ペイロードに置き換える。"""
+    return can.Message(
+        timestamp=msg.timestamp,
+        arbitration_id=msg.arbitration_id,
+        data=payload,
+        is_extended_id=msg.is_extended_id,
+        is_rx=msg.is_rx,
+    )
 
 
 def recv_response(bus: can.BusABC, timeout: float) -> can.Message | None:

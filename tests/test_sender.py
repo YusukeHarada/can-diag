@@ -351,17 +351,78 @@ def test_recv_isotp_response_wrong_sn_returns_none() -> None:
     assert result is None
 
 
-def test_recv_isotp_response_other_frame_type() -> None:
-    """SF/FF 以外 (例: FC) のフレームはそのまま返すこと。"""
+def test_recv_isotp_response_skips_flow_control() -> None:
+    """応答の先頭になり得ないフレーム (FC) は読み飛ばすこと。"""
     mock_bus = MagicMock(spec=can.BusABC)
     fc_msg = can.Message(
-        arbitration_id=0x18DADAF9,
-        data=bytes([0x30, 0x00, 0x00, 0, 0, 0, 0, 0]),
-        is_extended_id=True,
+        arbitration_id=0x18DAF9DA, data=bytes([0x30, 0, 0]), is_extended_id=True
     )
-    mock_bus.recv.return_value = fc_msg
+    mock_bus.recv.side_effect = [fc_msg, _make_sf(b"\x50\x03")]
     result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
-    assert result is fc_msg
+    assert result is not None
+    assert bytes(result.data) == b"\x50\x03"
+
+
+def test_recv_isotp_response_skips_unrelated_ids() -> None:
+    """応答以外の CAN ID・エラーフレーム・空フレームを応答とみなさないこと。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    error = _make_sf(b"\x50\x01")
+    error.is_error_frame = True
+    mock_bus.recv.side_effect = [
+        _make_sf(b"\x50\x02", arb_id=0x18FEF100),
+        error,
+        can.Message(arbitration_id=0x18DAF9DA, is_extended_id=True),
+        _make_sf(b"\x50\x03"),
+    ]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9)
+    assert result is not None
+    assert bytes(result.data) == b"\x50\x03"
+
+
+def test_recv_isotp_response_times_out_on_busy_bus() -> None:
+    """無関係なフレームが流れ続けてもタイムアウトすること。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.return_value = _make_sf(b"\x50\x03", arb_id=0x18FEF100)
+    assert recv_isotp_response(mock_bus, fc_can_id=0x18DADAF9, timeout=0.02) is None
+
+
+def test_recv_isotp_response_explicit_response_id() -> None:
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.side_effect = [
+        _make_sf(b"\x50\x01", arb_id=0x111),
+        _make_sf(b"\x50\x03", arb_id=0x222),
+    ]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x100, response_id=0x222)
+    assert result is not None
+    assert result.arbitration_id == 0x222
+
+
+def test_recv_isotp_response_ignores_cf_from_other_ecu() -> None:
+    """機能アドレス要求で複数 ECU が応答しても混ざらず、FC は物理アドレスへ送ること。"""
+    mock_bus = MagicMock(spec=can.BusABC)
+
+    def msg(arb_id: int, data: bytes) -> can.Message:
+        return can.Message(arbitration_id=arb_id, data=data, is_extended_id=True)
+
+    mock_bus.recv.side_effect = [
+        msg(0x18DAF110, bytes([0x10, 8]) + b"ABCDEF"),
+        msg(0x18DAF120, bytes([0x21]) + b"xxxxxxx"),
+        msg(0x18DAF110, bytes([0x21]) + b"GH"),
+    ]
+    result = recv_isotp_response(mock_bus, fc_can_id=0x18DB33F1)
+    assert result is not None
+    assert bytes(result.data) == b"ABCDEFGH"
+    assert mock_bus.send.call_args[0][0].arbitration_id == 0x18DA10F1
+
+
+def test_send_isotp_ignores_frames_from_other_ids_while_waiting_fc() -> None:
+    mock_bus = MagicMock(spec=can.BusABC)
+    mock_bus.recv.side_effect = [
+        _make_sf(b"\x01", arb_id=0x18FEF100),
+        can.Message(arbitration_id=0x18DAF9DA, data=bytes([0x30, 0, 0]), is_extended_id=True),
+    ]
+    send_isotp(mock_bus, 0x18DADAF9, bytes(8))
+    assert mock_bus.send.call_count == 2  # FF + CF
 
 
 def test_recv_isotp_response_cf_skips_non_cf() -> None:

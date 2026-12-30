@@ -334,6 +334,7 @@ can-diag send uds [OPTIONS] DATA_HEX...
 | `--channel TEXT` | — | チャンネル |
 | `--bitrate INTEGER` | — | ビットレート [bps] |
 | `--id TEXT` | — | 送信先 CAN ID（hex）**必須** |
+| `--response-id TEXT` | 自動 | 応答の CAN ID（hex）。`--id` が `18DA` / `18DB` 形式なら自動で決まる。それ以外の ID では指定を推奨 |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
 
 **使用例:**

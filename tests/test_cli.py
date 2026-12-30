@@ -574,6 +574,38 @@ def test_send_uds_with_response() -> None:
     assert result.exit_code == 0
     assert "18DADAF9" in result.output
     assert "18DAF9DA" in result.output
+    assert "requestOutOfRange" in result.output
+
+
+def test_send_uds_decodes_positive_response() -> None:
+    """[send uds] 肯定応答が UDS としてデコード表示されること。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    mock_bus.recv.return_value = can_module.Message(
+        arbitration_id=0x18DAF9DA, data=bytes.fromhex("0662F190414243")
+    )
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        result = CliRunner().invoke(main, ["send", "uds", "--id", "18DADAF9", "22", "F1", "90"])
+    assert result.exit_code == 0
+    assert "ReadDataByIdentifier" in result.output
+    assert "DID=0xF190" in result.output
+    assert "警告" not in result.output
+
+
+def test_send_uds_response_id_option() -> None:
+    """[send uds] 応答 ID を導出できない場合は警告し、--response-id 指定時は警告しないこと。"""
+    import can as can_module
+    mock_bus = _make_mock_send_bus()
+    mock_bus.recv.return_value = can_module.Message(
+        arbitration_id=0x222, data=bytes.fromhex("025003")
+    )
+    base = ["send", "uds", "--id", "100"]
+    with patch("can_diag.cli.open_bus", return_value=mock_bus):
+        without = CliRunner().invoke(main, [*base, "10", "03"])
+        given = CliRunner().invoke(main, [*base, "--response-id", "222", "10", "03"])
+    assert "警告" in without.output
+    assert "警告" not in given.output
+    assert "DiagnosticSessionControl" in given.output
 
 
 def test_send_uds_timeout() -> None:

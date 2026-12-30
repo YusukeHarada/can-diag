@@ -10,6 +10,7 @@ from typing import cast
 import click
 
 from can_diag import __version__
+from can_diag.addressing import response_filter
 from can_diag.bus import open_bus
 from can_diag.config import CanDiagConfig, load_config
 from can_diag.filter import FrameFilter
@@ -23,7 +24,7 @@ from can_diag.report import html as html_report
 from can_diag.send_list import run_send_list
 from can_diag.sender import build_j1939_can_id, recv_isotp_response, send_isotp, send_raw_frame
 from can_diag.stats import AnalysisResult
-from can_diag.trace import TraceRow, build_trace_rows
+from can_diag.trace import TraceRow, build_payload_row, build_trace_rows
 
 
 @click.group()
@@ -358,6 +359,8 @@ def send_raw(
 @send.command(name="uds")
 @_send_bus_options
 @click.option("--id", "can_id_hex", required=True, help="送信先 CAN ID (hex)")
+@click.option("--response-id", "response_id_hex", default=None,
+              help="応答の CAN ID (hex)。省略時は --id が 18DA/18DB 形式なら自動で決定")
 @click.option("--timeout", "timeout_s", type=float, default=2.0, show_default=True,
               help="応答待ちタイムアウト [s]")
 @click.argument("data_hex", nargs=-1, required=True)
@@ -367,6 +370,7 @@ def send_uds(
     channel: str | None,
     bitrate: int | None,
     can_id_hex: str,
+    response_id_hex: str | None,
     timeout_s: float,
     data_hex: tuple[str, ...],
 ) -> None:
@@ -376,13 +380,22 @@ def send_uds(
     """
     cfg = _resolve_bus_cfg(config_path, interface, channel, bitrate)
     can_id = int(can_id_hex, 16)
+    response_id = int(response_id_hex, 16) if response_id_hex is not None else None
+    if response_filter(can_id, response_id) is None:
+        click.echo(
+            "警告: 応答の CAN ID を決定できないため、すべてのフレームを応答候補とします。"
+            "--response-id で指定してください。",
+            err=True,
+        )
     data = bytes(int(b, 16) for b in data_hex)
     hex_str = " ".join(f"{b:02X}" for b in data)
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
-            send_isotp(bus, can_id, data)
+            send_isotp(bus, can_id, data, response_id=response_id)
             click.echo(f"送信: {can_id:08X}  {hex_str}")
-            msg = recv_isotp_response(bus, fc_can_id=can_id, timeout=timeout_s)
+            msg = recv_isotp_response(
+                bus, fc_can_id=can_id, timeout=timeout_s, response_id=response_id
+            )
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
@@ -391,9 +404,10 @@ def send_uds(
         click.echo(f"タイムアウト ({timeout_s}s): 応答なし", err=True)
         return
 
-    frame = can_msg_to_frame(msg)
-    rows = build_trace_rows([frame], enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939)
-    _print_trace(rows)
+    row = build_payload_row(
+        can_msg_to_frame(msg), enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939
+    )
+    _print_trace([row])
 
 
 @send.command(name="j1939")

@@ -117,3 +117,29 @@ def build_trace_rows(
         rows.append(row)
 
     return rows
+
+
+def build_payload_row(
+    message: CanFrame,
+    *,
+    enable_uds: bool = True,
+    enable_j1939: bool = True,
+) -> TraceRow:
+    """ISO-TP 再組立て済みのメッセージ（data = UDS ペイロード）を TraceRow に変換する。
+
+    build_trace_rows は先頭バイトを PCI とみなすため、再組立て後のデータには使えない。
+    """
+    return TraceRow(
+        timestamp=message.timestamp,
+        direction=message.direction,
+        can_id=message.can_id,
+        is_error=message.is_error,
+        is_extended=message.is_extended,
+        raw_data=message.data,
+        j1939=(
+            j1939_dec.decode_can_id(message.can_id)
+            if enable_j1939 and message.is_extended
+            else None
+        ),
+        uds=uds_dec.decode(message.data) if enable_uds else None,
+    )
