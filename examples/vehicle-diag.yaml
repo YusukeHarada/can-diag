@@ -24,8 +24,8 @@
 
 # interface: 使用する CAN インターフェースドライバ
 #   virtual  ... HW 不要の仮想バス（開発・テスト用）
-#   pcan     ... PEAK PCAN-USB（要ドライバ + pip install "vehicle-diag[pcan]"）
-#   kvaser   ... Kvaser（要ドライバ + pip install "vehicle-diag[kvaser]"）
+#   pcan     ... PEAK PCAN-USB（要ドライバ + pip install ".[pcan]"）
+#   kvaser   ... Kvaser（要ドライバ + pip install ".[kvaser]"）
 interface: virtual
 
 # channel: インターフェースのチャンネル番号または名前

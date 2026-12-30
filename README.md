@@ -1,8 +1,20 @@
 # vehicle-diag
 
-CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP 再組立て、リアルタイム送受信、ログリプレイ、GUI に対応。
+車載ネットワークの解析・診断ツール。CAN ログの解析と送受信、Ethernet (DoIP) での ECU 診断を、CLI と GUI で行えます。
 
 > 旧名称は `can-diag` です。コマンド名・パッケージ名（`vehicle_diag`）とも変更しました。設定ファイルの形式は変わらないため、既存の YAML は `--config` でそのまま使えます。
+
+## 対応範囲
+
+| | CAN | Ethernet (DoIP) |
+|---|---|---|
+| UDS リクエストの送信 | `send uds`（バイト列を指定） | `diag`（サービス別のコマンド） |
+| 応答保留（NRC 0x78）の待機 | 未対応 | 対応 |
+| 受信・ログ解析・リプレイ | 対応 | 未対応 |
+| J1939 | 対応 | — |
+| GUI | 対応（送信タブを除く） | 未対応 |
+
+[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能を、このリポジトリへ順次統合しています。
 
 ---
 
@@ -10,7 +22,7 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
 
 - [特徴](#特徴)
 - [インストール](#インストール)
-- [クイックスタート](#クイックスタート（ハードウェア不要）)
+- [クイックスタート](#クイックスタートハードウェア不要)
 - [GUI](#gui--vehicle-diag-gui)
 - [コマンドリファレンス](#コマンドリファレンス)
   - [analyze — オフラインログ解析](#vehicle-diag-analyze--オフラインログ解析)
@@ -20,9 +32,12 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
   - [send uds — UDS 送信](#vehicle-diag-send-uds--uds-送信)
   - [send j1939 — J1939 フレーム送信](#vehicle-diag-send-j1939--j1939-フレーム送信)
   - [send list — 対話型送信](#vehicle-diag-send-list--対話型メッセージ送信)
-- [設定ファイル](#設定ファイル-yaml)
+  - [diag — Ethernet (DoIP) での ECU 診断](#vehicle-diag-diag--ethernet-doip-での-ecu-診断)
+  - [simulate — ECU シミュレータ](#vehicle-diag-simulate--ecu-シミュレータ)
+- [設定ファイル](#設定ファイルyaml)
 - [ハードウェア接続](#ハードウェア接続)
 - [CAN ログの保存](#can-ログの保存)
+- [開発](#開発)
 - [ライセンス](#ライセンス)
 
 ---
@@ -37,6 +52,8 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
 | **J1939 デコード** | 29-bit 拡張フレームから PGN / SA / DA を自動解析 |
 | **統計・HTML レポート** | バスロード・フレーム周期・エラー数を集計し HTML ファイルに出力 |
 | **リアルタイム受信** | 受信フレームをリアルタイムでデコード表示。ログ自動保存対応 |
+| **ECU 診断 (DoIP)** | セッション切り替え、DID 読み書き、DTC、ルーチン制御など 8 サービス |
+| **ECU シミュレータ** | 実 ECU なしで DoIP 診断を試せる |
 | **フレーム送信** | 生フレーム / UDS(ISO-TP) / J1939 の送信 |
 | **ログリプレイ** | ログファイルを時刻順に再生して送信 |
 | **対話型送信** | メッセージ一覧から選択・周期送信 |
@@ -48,23 +65,20 @@ CAN バスログ解析・診断統合ツール。UDS/J1939 デコード、ISO-TP
 
 ## インストール
 
+Python 3.11 以上が必要です。PyPI には公開していないため、リポジトリから入れます。
+
 ```bash
-# CLI のみ（CI 環境・サーバー等）
-pip install vehicle-diag
+git clone https://github.com/YusukeHarada/vehicle-diag.git
+cd vehicle-diag
 
-# GUI も使う場合
-pip install "vehicle-diag[gui]"
-
-# CAN ハードウェアを使う場合（CLI・GUI 共通）
-pip install "vehicle-diag[pcan]"    # PEAK PCAN-USB
-pip install "vehicle-diag[kvaser]"  # Kvaser
-
-# 組み合わせインストール
-pip install "vehicle-diag[gui,pcan]"
+pip install .              # CLI のみ（CAN・DoIP の全コマンド）
+pip install ".[gui]"       # GUI も使う場合
+pip install ".[pcan]"      # PEAK PCAN-USB を使う場合
+pip install ".[kvaser]"    # Kvaser を使う場合
+pip install ".[gui,pcan]"  # 組み合わせ
 ```
 
-> **CLI と GUI は独立しています。** `pip install vehicle-diag`（GUI なし）でも全コマンドは動作します。
-> CI パイプラインでは `pip install vehicle-diag` だけで十分です。
+`can-diag` を入れていた環境では、先に `pip uninstall can-diag` を実行してください。
 
 ---
 
@@ -83,7 +97,11 @@ vehicle-diag replay examples/sample.asc --interface virtual
 cp examples/vehicle-diag.yaml vehicle-diag.yaml
 vehicle-diag live --config vehicle-diag.yaml
 
-# 4. GUI を起動（pip install "vehicle-diag[gui]" が必要）
+# 4. Ethernet (DoIP) の ECU 診断を試す（別のターミナルで simulate を起動しておく）
+vehicle-diag simulate
+vehicle-diag diag --ip 127.0.0.1 rdbi F190
+
+# 5. GUI を起動（pip install ".[gui]" が必要）
 vehicle-diag gui
 ```
 
@@ -92,7 +110,7 @@ vehicle-diag gui
 ## GUI — `vehicle-diag gui`
 
 ```bash
-pip install "vehicle-diag[gui]"
+pip install ".[gui]"
 vehicle-diag gui
 ```
 
@@ -115,7 +133,7 @@ vehicle-diag gui
 |-----|------|
 | **Trace** | リアルタイム受信フレームの一覧表示。CAN-ID フィルタ・UDS/J1939 デコード・自動スクロール |
 | **統計** | 受信フレーム数（合計/RX/TX/エラー）・バスロードメーター（直近 1 秒） |
-| **送信** | Raw / UDS(ISO-TP) / J1939 フレームの送信フォーム。応答ログ表示 |
+| **送信** | Raw / UDS(ISO-TP) / J1939 フレームの送信フォーム。**現在は接続しても「未接続」となり送信できません**（修正予定。送信は CLI の `send` を使ってください） |
 | **ログ解析** | ファイル選択 → オフライン解析 → 統計サマリー＋デコード結果テーブル表示 |
 
 ### 操作手順
@@ -182,23 +200,19 @@ vehicle-diag analyze trace.log --no-stats --output-csv result.csv
 **出力例:**
 
 ```
-vehicle-diag v0.1.0  |  Input: sample.asc  |  Frames: 8  |  Duration: 0.200s
-────────────────────────────────────────────────────────────────────────────
-TIMESTAMP     DIR  CAN-ID      DECODE
-────────────────────────────────────────────────────────────────────────────
- 0.000100     RX   18DADAF9    J1939: PGN=0xDADA SA=0xF9 DA=0xDA
-                               UDS >> DiagnosticSessionControl REQ session=0x01
- 0.003500     TX   18DAF9DA    J1939: PGN=0xDADA SA=0xDA DA=0xF9
-                               UDS << DiagnosticSessionControl RSP [POS]
- 0.050000     RX   18DADAF9    [ISO-TP FF] total=10
- 0.050020     TX   18DAF9DA    [ISO-TP FC]
- 0.050040     RX   18DADAF9    [ISO-TP CF] SN=1
-                               UDS >> ReadDataByIdentifier REQ DID=0xF190
- 0.072000     TX   18DAF9DA    UDS << ReadDataByIdentifier RSP [POS] DID=0xF190
- 0.100000     RX   18FECA00    J1939: PGN=0xFECA SA=0x00 DA=0xFF (broadcast)
- 0.200000     RX   18FECA00    J1939: PGN=0xFECA SA=0x00 DA=0xFF (broadcast)
-
-[STATS] Busload: 0.1% avg  |  Max: 0.3%  |  Errors: 0  |  Frames: 8
+vehicle-diag 0.1.0  |  Input: sample.asc  |  Frames: 8  |  Duration: 0.200s
+──────────────────────────────────────────────────────────────────────────────
+   TIMESTAMP  DIR  CAN-ID      DECODE
+──────────────────────────────────────────────────────────────────────────────
+    0.000100  RX   18DADAF9    J1939  PGN=0xDA00  SA=0xF9  DA=0xDA  Priority=6  [ISO-TP SF]  02 10 01 00 00 00 00 00
+                               UDS    >> DiagnosticSessionControl  REQ  subFn=0x01
+    0.003500  TX   18DAF9DA    J1939  PGN=0xDA00  SA=0xDA  DA=0xF9  Priority=6  [ISO-TP SF]  02 50 01 00 00 00 00 00
+                               UDS    << DiagnosticSessionControl  RSP [POS]  data=01
+...（省略）
+    0.200000  RX   18FECA00    J1939  PGN=0xFECA  SA=0x00  DA=FF (broadcast)  Priority=6  FE CA 00 00 00 00 00 00
+──────────────────────────────────────────────────────────────────────────────
+[STATS] Busload: 0.6% avg  |  Max: 1.6%  |  Errors: 0  |  Frames: 8
+[UDS]   リクエスト: 2  |  NRC検出: 0
 ```
 
 ---
@@ -388,9 +402,11 @@ vehicle-diag send j1939 [OPTIONS] DATA_HEX...
 ```
 29-bit 拡張フレーム = Priority(3bit) | PGN(18bit) | SA(8bit)
 
-例: Priority=6, PGN=0xF004, SA=0xF9, DA=0xDA
-  PF=0xF0 < 0xF0 → PDU1形式（DA を PGN の PS バイトに埋め込み）
-  → CAN ID = 0x18F0DAF9
+PDU1 形式 (PF < 0xF0): PGN の下位 8 ビットに DA が入る
+  Priority=6, PGN=0xDA00, SA=0xF9, DA=0xDA → CAN ID = 0x18DADAF9
+
+PDU2 形式 (PF >= 0xF0): ブロードキャスト。DA は使われない
+  Priority=6, PGN=0xF004, SA=0xF9          → CAN ID = 0x18F004F9
 ```
 
 **使用例:**
@@ -398,7 +414,7 @@ vehicle-diag send j1939 [OPTIONS] DATA_HEX...
 ```bash
 # PDU1形式（DA=0xDA を PGN に埋め込み）
 vehicle-diag send j1939 --config vehicle-diag.yaml \
-  --pgn F004 --sa F9 --da DA 22 F1 90
+  --pgn DA00 --sa F9 --da DA 02 3E 00
 
 # PDU2形式（ブロードキャスト、DA=FF）
 vehicle-diag send j1939 --config vehicle-diag.yaml \
@@ -406,7 +422,7 @@ vehicle-diag send j1939 --config vehicle-diag.yaml \
 
 # 優先度を変更（デフォルト: 6）
 vehicle-diag send j1939 --config vehicle-diag.yaml \
-  --pgn F004 --sa F9 --da DA --priority 3 22 F1 90
+  --pgn DA00 --sa F9 --da DA --priority 3 02 3E 00
 ```
 
 ---
@@ -461,9 +477,88 @@ No.  名前               CAN-ID      データ         周期
 
 ---
 
+### `vehicle-diag diag` — Ethernet (DoIP) での ECU 診断
+
+DoIP (ISO 13400-2) で ECU に接続し、UDS サービスを実行します。接続とサービスの実行はコマンドごとに行います。
+
+```
+vehicle-diag diag --ip <IP> [OPTIONS] <サブコマンド> [引数]
+```
+
+| オプション | デフォルト | 説明 |
+|-----------|-----------|------|
+| `--ip TEXT` | — | ECU の IP アドレス **必須** |
+| `--port INTEGER` | `13400` | DoIP ポート |
+| `--source-address HEX` | `0E00` | テスターの論理アドレス |
+| `--target-address HEX` | `1000` | ECU の論理アドレス |
+| `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
+| `--log-file PATH` | — | 送受信ログの追記先（JSON Lines） |
+
+これらは `diag` の直後、サブコマンドより前に指定します。
+
+| サブコマンド | SID | 使用例 |
+|------------|-----|-------|
+| `session` | 0x10 DiagnosticSessionControl | `session 03` |
+| `reset` | 0x11 ECUReset | `reset hard` / `key-off-on` / `soft` |
+| `clear-dtc` | 0x14 ClearDiagnosticInformation | `clear-dtc --group FFFFFF` |
+| `read-dtc` | 0x19 ReadDTCInformation (0x02 / 0x0A) | `read-dtc --subfn 02 --mask FF` |
+| `rdbi` | 0x22 ReadDataByIdentifier | `rdbi F190` |
+| `wdbi` | 0x2E WriteDataByIdentifier | `wdbi F190 --data 4E4557` |
+| `routine` | 0x31 RoutineControl | `routine 01 0201` |
+| `tester-present` | 0x3E TesterPresent | `tester-present --suppress` |
+
+```bash
+$ vehicle-diag diag --ip 127.0.0.1 read-dtc
+[OK]  ReadDTCInformation subFn=0x02  件数=2
+      DTC=0x012345  status=0x08
+      DTC=0x00ABCD  status=0x09
+
+$ vehicle-diag diag --ip 127.0.0.1 rdbi 9999
+[NRC] ReadDataByIdentifier DID=0x9999  NRC=0x31 (requestOutOfRange)
+```
+
+ECU が NRC 0x78（応答保留）を返した場合は、最終応答が届くまで待ちます。0x78 を受けるたびに最大 5 秒待ちます。
+
+| 終了コード | 意味 |
+|-----------|------|
+| `0` | 成功 |
+| `1` | 接続エラー、タイムアウト、値の誤り |
+| `2` | ECU が否定応答を返した（存在しないオプションなど、コマンドの書き間違いも `2`） |
+
+**ログの形式:**
+
+```json
+{"timestamp": "2026-12-30T04:33:00.338878+00:00", "event": "uds_tx", "direction": "TX", "sid": "0x22", "raw_hex": "22 99 99"}
+{"timestamp": "2026-12-30T04:33:00.382896+00:00", "event": "uds_rx", "direction": "RX", "sid": "0x22", "raw_hex": "7F 22 31", "nrc": "0x31", "nrc_message": "requestOutOfRange"}
+```
+
+**uds-client からの移行:** `python main.py --ip <IP> rdbi F190` は `vehicle-diag diag --ip <IP> rdbi F190` になります。`--logfile` は `--log-file` に変わり、指定したときだけ記録します。
+
+---
+
+### `vehicle-diag simulate` — ECU シミュレータ
+
+実 ECU なしで `diag` を試すための DoIP サーバです。`diag` の 8 サービスに応答します。
+
+```bash
+vehicle-diag simulate               # 127.0.0.1:13400
+vehicle-diag simulate --port 13401
+vehicle-diag simulate --pending 2   # 応答の前に NRC 0x78 を 2 回返す
+```
+
+| 種類 | 内容 |
+|------|------|
+| 論理アドレス | `1000` |
+| DID | `F190` VIN（書き込み可）、`F18C` シリアル番号、`F186` 現在のセッション |
+| セッション | `01` / `02` / `03` |
+| ルーチン | `0201` / `FF00` |
+| DTC | `012345`（status 08）、`00ABCD`（status 09） |
+
+---
+
 ## 設定ファイル（YAML）
 
-`vehicle-diag live` / `vehicle-diag send` 系コマンド / GUI はすべて YAML 設定ファイルに対応しています。
+`vehicle-diag live` / `replay` / `send` の各コマンドは、YAML 設定ファイルに対応しています（`diag` と GUI は未対応）。
 
 ```bash
 # サンプルをコピーして使う
@@ -515,8 +610,8 @@ vehicle-diag live --config vehicle-diag.yaml --interface pcan --bitrate 250000
 
 | ハードウェア | interface 値 | 追加手順 |
 |------------|-------------|---------|
-| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install "vehicle-diag[pcan]"` |
-| Kvaser | `kvaser` | Kvaser ドライバ + `pip install "vehicle-diag[kvaser]"` |
+| PEAK PCAN-USB | `pcan` | PCAN ドライバ + `pip install ".[pcan]"` |
+| Kvaser | `kvaser` | Kvaser ドライバ + `pip install ".[kvaser]"` |
 | 仮想バス（テスト用） | `virtual` | 追加手順なし |
 
 実機接続後は `interface` を変更するだけでコードの変更は不要です:
@@ -545,6 +640,20 @@ vehicle-diag analyze trace.log
 # 保存したログをリプレイ
 vehicle-diag replay trace.log --config vehicle-diag.yaml
 ```
+
+---
+
+## 開発
+
+```bash
+pip install -e ".[dev]"
+
+ruff check src tests   # lint
+mypy                   # 型チェック（strict）
+pytest                 # テスト（GUI を除きカバレッジ 100% 必須）
+```
+
+CI でも同じ 3 つを Python 3.11 / 3.12 で実行します。設計とコーディングのルールは [CLAUDE.md](CLAUDE.md) にまとめています。
 
 ---
 

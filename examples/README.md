@@ -1,7 +1,8 @@
 # examples/ — サンプルファイル一覧
 
 vehicle-diag を試すためのサンプルファイルです。  
-実際の CAN バスや専用ハードウェアが不要で、仮想インターフェース（`virtual`）だけで動作確認できます。
+実際の CAN バスや専用ハードウェアが不要で、仮想インターフェース（`virtual`）だけで動作確認できます。  
+Ethernet (DoIP) の診断は、サンプルファイルなしで `vehicle-diag simulate` を使って試せます（[README](../README.md) を参照）。
 
 ---
 
@@ -38,7 +39,7 @@ vehicle-diag send uds --config vehicle-diag.yaml --id 0x18DADAF9 22 F1 90
 
 # J1939 フレーム送信
 vehicle-diag send j1939 --config vehicle-diag.yaml \
-  --priority 6 --pgn 0xF004 --sa 0xF9 --da 0xDA 22 F1 90
+  --priority 6 --pgn 0xDA00 --sa 0xF9 --da 0xDA 02 3E 00
 ```
 
 ---
@@ -134,6 +135,6 @@ HW ドライバのインストール後、`interface` を変更するだけで�
 
 | ハードウェア | interface 値 | 追加インストール |
 |------------|-------------|----------------|
-| PEAK PCAN-USB | `pcan` | `pip install "vehicle-diag[pcan]"` + PCANドライバ |
-| Kvaser | `kvaser` | `pip install "vehicle-diag[kvaser]"` + Kvaserドライバ |
+| PEAK PCAN-USB | `pcan` | `pip install ".[pcan]"` + PCANドライバ |
+| Kvaser | `kvaser` | `pip install ".[kvaser]"` + Kvaserドライバ |
 | 仮想バス（テスト用） | `virtual` | 不要 |
