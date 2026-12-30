@@ -269,7 +269,7 @@ vehicle-diag gui
 | **Trace** | 送受信フレームの一覧をリアルタイム表示。CAN-ID フィルタ・UDS/J1939 デコード・自動スクロール |
 | **統計** | フレーム数（合計/RX/TX/エラー）・バスロードメーター（直近 1 秒） |
 | **送信** | Raw / UDS(ISO-TP) / J1939 フレームの送信フォーム。UDS は応答をデコードして表示 |
-| **診断** | CAN / DoIP で ECU に接続し、`diag` と同じ 8 サービスを実行。セッションの維持、送受信ログの記録 |
+| **診断** | CAN / DoIP で ECU に接続し、`diag` と同じ 8 サービスと CSV 一括実行。セッションの維持、送受信ログの記録 |
 | **ログ解析** | ファイル選択 → オフライン解析 → 統計サマリー＋デコード結果テーブル表示 |
 
 ### 操作手順
@@ -289,7 +289,7 @@ vehicle-diag gui
 
 ツールバーと、送信・診断タブの接続先や CAN ID は、終了時に保存され、次に起動したときに戻ります。
 
-CSV での一括実行は CLI の `diag batch` を使ってください。
+サービスの一覧の最後にある **CSV 一括実行** では、CSV に書いたリクエストをまとめて実行できます。CSV の書き方は [`diag batch`](#diag-batch--csv-での一括実行) と同じです。実行前に全行を確認し、誤りがあれば何も送りません。途中で止めるときは **中止** をクリックしてください（実行済みの操作は取り消せません）。
 
 > ログ解析タブは接続不要。ファイルを選んで「解析開始」だけで使えます。
 
@@ -678,13 +678,13 @@ vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 
 | サブコマンド | SID | 使用例 |
 |------------|-----|-------|
-| `session` | 0x10 DiagnosticSessionControl | `session 03` |
+| `session` | 0x10 DiagnosticSessionControl | `session extended`（または `session 03`） |
 | `reset` | 0x11 ECUReset | `reset hard` / `key-off-on` / `soft` |
 | `clear-dtc` | 0x14 ClearDiagnosticInformation | `clear-dtc --group FFFFFF` |
 | `read-dtc` | 0x19 ReadDTCInformation (0x02 / 0x0A) | `read-dtc --subfn 02 --mask FF` |
-| `rdbi` | 0x22 ReadDataByIdentifier | `rdbi F190` |
+| `rdbi` | 0x22 ReadDataByIdentifier | `rdbi F190`、`rdbi F190 F18C`（複数を順に読む） |
 | `wdbi` | 0x2E WriteDataByIdentifier | `wdbi F190 --data 4E4557` |
-| `routine` | 0x31 RoutineControl | `routine 01 0201` |
+| `routine` | 0x31 RoutineControl | `routine start 0201`（または `routine 01 0201`） |
 | `tester-present` | 0x3E TesterPresent | `tester-present --suppress` |
 | `batch` | 任意（CSV で指定） | `batch requests.csv` |
 
@@ -693,7 +693,7 @@ vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --id 18DADAF9 rdbi F190
 
 # 接続先を設定ファイルから読む
-vehicle-diag diag --config vehicle-diag.yaml --id 7E0 session 03
+vehicle-diag diag --config vehicle-diag.yaml --id 7E0 session extended
 ```
 
 **出力例:**
@@ -707,6 +707,10 @@ $ vehicle-diag diag --ip 127.0.0.1 read-dtc
 $ vehicle-diag diag --ip 127.0.0.1 rdbi 9999
 [NRC] ReadDataByIdentifier DID=0x9999  NRC=0x31 (requestOutOfRange)
 ```
+
+名前で指定できる値は、`session` が `default` / `programming` / `extended`、`routine` が `start` / `stop` / `result` です。
+
+`rdbi` に複数の DID を指定すると、1 つずつ順に読みます。読めない DID があっても残りを読み、終了コードはエラーがあれば `1`、否定応答だけなら `2` になります。
 
 ECU が NRC 0x78（応答保留）を返した場合は、最終応答が届くまで待ちます。0x78 を受けるたびに最大 5 秒待ちます。
 

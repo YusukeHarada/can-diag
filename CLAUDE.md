@@ -30,7 +30,7 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 | `uds/definitions.py` | SID・NRC・サブファンクション・最小長の定義。**他のモジュールで重複定義しない** |
 | `uds/services.py` | サービスごとのリクエスト生成と応答の解釈 |
 | `uds/service.py` | `DiagnosticService`。送受信の手順（NRC 0x78 の待機、応答の対応付け） |
-| `uds/batch.py` | CSV 一括実行（読み込み、確認、実行） |
+| `uds/batch.py` | CSV 一括実行（読み込み、確認、実行、結果の文面と保存）。CLI と GUI で共用 |
 | `uds/did.py` | DID の値の文字表示と換算（DID 定義ファイル） |
 | `uds/log.py` | 送受信ログ（JSON Lines） |
 | `transport/` | 通信方式の共通インターフェース `Transport` と DoIP / CAN の実装 |

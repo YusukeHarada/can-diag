@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import csv
-from collections.abc import Iterable, Iterator
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -33,6 +35,19 @@ class BatchResult:
     response: bytes = b""
     nrc: int | None = None
     message: str = ""
+    disconnected: bool = False  # 接続が切れたため、以降を実行できない
+
+    def describe(self) -> str:
+        """画面に表示する 1 行。"""
+        detail = {
+            "positive": f"{self.response.hex(' ').upper()}  {self.message}".rstrip(),
+            "negative": f"NRC=0x{self.nrc or 0:02X} ({self.message})",
+            "suppressed": "(応答抑制)",
+            "error": self.message,
+        }[self.status]
+        mark = {"negative": "[NRC]", "error": "[ERROR]"}.get(self.status, "[OK]")
+        payload = self.request.payload.hex(" ").upper()
+        return f"{mark:<7} {self.request.line:>4}  {payload}  ->  {detail}"
 
     def to_row(self) -> dict[str, str]:
         return {
@@ -43,6 +58,37 @@ class BatchResult:
             "nrc": "" if self.nrc is None else f"0x{self.nrc:02X}",
             "message": self.message,
         }
+
+
+def summarize(counts: Counter[Status], total: int) -> str:
+    """実行後に表示する件数。counts は status ごとの件数、total はリクエストの総数。"""
+    succeeded = counts["positive"] + counts["suppressed"]
+    return (
+        f"成功={succeeded}  否定応答={counts['negative']}  エラー={counts['error']}  "
+        f"未実行={total - counts.total()}"
+    )
+
+
+def check_output(output: Path | None, input_csv: Path) -> None:
+    if output is not None and output.resolve() == input_csv.resolve():
+        raise ValueError("結果の出力先に、入力と同じファイルは指定できません")
+
+
+@contextmanager
+def result_writer(path: Path | None) -> Iterator[Callable[[BatchResult], None]]:
+    """結果を 1 件ずつ CSV に書く関数を返す。path が None なら何も書かない。"""
+    if path is None:
+        yield lambda _result: None
+        return
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, OUTPUT_FIELDS)
+        writer.writeheader()
+
+        def write(result: BatchResult) -> None:
+            writer.writerow(result.to_row())
+            f.flush()  # 途中で止まっても、そこまでの結果を残す
+
+        yield write
 
 
 def read_requests(path: Path, *, check: bool = True) -> list[BatchRequest]:
@@ -111,14 +157,12 @@ def run_batch(
     接続が切れた場合は、続けても成功しないため常に止める。
     """
     for request in requests:
-        disconnected = False
         try:
             response = service.request(request.payload)
         except (TimeoutError, ValueError) as exc:
             result = BatchResult(request, "error", message=str(exc))
         except OSError as exc:
-            disconnected = True
-            result = BatchResult(request, "error", message=str(exc))
+            result = BatchResult(request, "error", message=str(exc), disconnected=True)
         else:
             if response.nrc is not None:
                 result = BatchResult(
@@ -132,5 +176,5 @@ def run_batch(
                     message=response.text if isinstance(response, ReadDataResult) else "",
                 )
         yield result
-        if disconnected or (stop_on_error and result.status in ("negative", "error")):
+        if result.disconnected or (stop_on_error and result.status in ("negative", "error")):
             return

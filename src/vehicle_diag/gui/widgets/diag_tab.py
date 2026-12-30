@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
@@ -36,10 +38,18 @@ from vehicle_diag.transport.doip import (
     DEFAULT_TARGET_ADDRESS,
     DoIPTransport,
 )
+from vehicle_diag.uds.batch import (
+    Status,
+    check_output,
+    read_requests,
+    result_writer,
+    run_batch,
+    summarize,
+)
 from vehicle_diag.uds.did import load_did_file
 from vehicle_diag.uds.log import UdsLogger
 from vehicle_diag.uds.service import DEFAULT_TIMEOUT, DiagnosticService
-from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
+from vehicle_diag.uds.services import RESET_TYPES, ROUTINE_TYPES, SESSION_TYPES, ServiceResult
 
 _KEEP_ALIVE_MS = 2000  # ECU のセッションは無通信 5 秒 (S3) で既定に戻る
 
@@ -69,6 +79,8 @@ class DiagTab(QWidget):
         self._logger: UdsLogger | None = None
         self._runner = TaskRunner(self)
         self._runner.busy_changed.connect(lambda _busy: self._update_enabled())
+        self._runner.progress.connect(self._log)
+        self._batch_cancel: Event | None = None  # 一括実行中だけ Event が入る
         self._builders: list[Callable[[], tuple[str, Call]]] = []
 
         layout = QVBoxLayout(self)
@@ -101,6 +113,7 @@ class DiagTab(QWidget):
             "diag/timeout": self._timeout,
             "diag/log_path": self._log_path,
             "diag/did_file": self._did_file,
+            "diag/batch_input": self._batch_input,
             "diag/read_did": self._read_did,
         }
 
@@ -204,7 +217,7 @@ class DiagTab(QWidget):
         self._service_combo.currentIndexChanged.connect(self._pages.setCurrentIndex)
 
         self._session_type = self._combo(
-            ("01 default", 0x01), ("02 programming", 0x02), ("03 extended", 0x03)
+            *((f"{value:02X} {name}", value) for name, value in SESSION_TYPES.items())
         )
         self._add_service(
             "0x10 DiagnosticSessionControl", [("セッション:", self._session_type)], self._session
@@ -238,7 +251,8 @@ class DiagTab(QWidget):
             self._write_data,
         )
         self._routine_subfn = self._combo(
-            ("01 開始", 0x01), ("02 停止", 0x02), ("03 結果取得", 0x03)
+            ("01 開始", ROUTINE_TYPES["start"]), ("02 停止", ROUTINE_TYPES["stop"]),
+            ("03 結果取得", ROUTINE_TYPES["result"]),
         )
         self._routine_id = QLineEdit("0201")
         self._routine_option = QLineEdit()
@@ -250,12 +264,54 @@ class DiagTab(QWidget):
         )
         self._suppress = QCheckBox("応答を要求しない")
         self._add_service("0x3E TesterPresent", [("", self._suppress)], self._tester_present)
+        self._add_batch_page()
         self._service_combo.setCurrentText("0x22 ReadDataByIdentifier")
 
         self._run_btn = QPushButton("実行")
         self._run_btn.clicked.connect(self._on_run)
-        layout.addWidget(self._run_btn)
+        self._cancel_btn = QPushButton("中止")
+        self._cancel_btn.setToolTip("CSV 一括実行を、実行中のリクエストが終わったところで止めます")
+        self._cancel_btn.clicked.connect(self._on_cancel_batch)
+        row = QHBoxLayout()
+        row.addWidget(self._run_btn, stretch=1)
+        row.addWidget(self._cancel_btn)
+        layout.addLayout(row)
         return box
+
+    def _add_batch_page(self) -> None:
+        self._batch_input = QLineEdit()
+        self._batch_input.setPlaceholderText("列: service_id, did, payload_hex（16 進数）")
+        self._batch_output = QLineEdit()
+        self._batch_output.setPlaceholderText("空欄なら保存しない（既存のファイルは上書き）")
+        self._batch_stop = QCheckBox("否定応答やタイムアウトで中止する")
+        page = QWidget()
+        form = QFormLayout(page)
+        for label, edit, browse in (
+            ("CSV ファイル:", self._batch_input, self._browse_batch_input),
+            ("結果の保存先:", self._batch_output, self._browse_batch_output),
+        ):
+            button = QPushButton("参照...")
+            button.clicked.connect(browse)
+            row = QHBoxLayout()
+            row.addWidget(edit)
+            row.addWidget(button)
+            form.addRow(label, row)
+        form.addRow(self._batch_stop)
+        self._pages.addWidget(page)
+        self._service_combo.addItem("CSV 一括実行")
+        # _builders には入れない。複数の結果を返すため、_run_batch で実行する
+
+    def _browse_batch_input(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "リクエストの CSV を選択", filter="CSV (*.csv);;All Files (*)"
+        )
+        if path:
+            self._batch_input.setText(path)
+
+    def _browse_batch_output(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "結果の保存先", filter="CSV (*.csv)")
+        if path:
+            self._batch_output.setText(path)
 
     @staticmethod
     def _combo(*items: tuple[str, int]) -> QComboBox:
@@ -330,6 +386,7 @@ class DiagTab(QWidget):
 
     def close_connection(self) -> None:
         """ウィンドウを閉じるときに呼ばれる。"""
+        self._on_cancel_batch()
         if self._transport is not None:
             self._disconnect("切断しました")
 
@@ -400,12 +457,68 @@ class DiagTab(QWidget):
     # --- 実行 ---
 
     def _on_run(self) -> None:
+        if self._service_combo.currentIndex() == len(self._builders):
+            self._run_batch()
+            return
         try:
             label, call = self._builders[self._service_combo.currentIndex()]()
         except ValueError as exc:
             self._log(f"[ERROR] {exc}")
             return
         self._execute(label, call)
+
+    def _run_batch(self) -> None:
+        service = self._service
+        assert service is not None
+        input_text = self._batch_input.text().strip()
+        output_text = self._batch_output.text().strip()
+        output = Path(output_text) if output_text else None
+        try:
+            if not input_text:
+                raise ValueError("CSV ファイルを指定してください")
+            requests = read_requests(Path(input_text))
+            check_output(output, Path(input_text))
+        except (OSError, ValueError) as exc:
+            self._log(f"[ERROR] {exc}")
+            return
+        stop_on_error = self._batch_stop.isChecked()
+        cancel = self._batch_cancel = Event()
+
+        def task() -> tuple[str, bool]:
+            counts: Counter[Status] = Counter()
+            disconnected = False
+            with result_writer(output) as write:
+                for result in run_batch(service, requests, stop_on_error=stop_on_error):
+                    self._runner.progress.emit(result.describe())
+                    counts[result.status] += 1
+                    write(result)
+                    disconnected = result.disconnected
+                    if cancel.is_set():
+                        break
+            return summarize(counts, len(requests)), disconnected
+
+        def finish(message: str, *, disconnected: bool) -> None:
+            self._batch_cancel = None
+            self._log(message)
+            if disconnected:
+                self._disconnect("接続が切れました")
+            self._update_enabled()
+
+        def succeeded(value: object) -> None:
+            assert isinstance(value, tuple)
+            finish(f"[INFO] 一括実行の結果: {value[0]}", disconnected=value[1])
+
+        self._log(f"[INFO] 一括実行を開始しました（{len(requests)} 件）")
+        self._runner.run(
+            task,
+            succeeded,
+            lambda exc: finish(f"[ERROR] 一括実行: {explain(exc)}", disconnected=False),
+        )
+
+    def _on_cancel_batch(self) -> None:
+        if self._batch_cancel is not None:
+            self._batch_cancel.set()
+            self._cancel_btn.setEnabled(False)
 
     def _send_keep_alive(self) -> None:
         if self._service is not None and self._keep_alive.isChecked() and not self._runner.busy:
@@ -437,6 +550,7 @@ class DiagTab(QWidget):
         self._connect_btn.setEnabled(not connected and not busy)
         self._disconnect_btn.setEnabled(connected and not busy)
         self._run_btn.setEnabled(connected and not busy)
+        self._cancel_btn.setEnabled(busy and self._batch_cancel is not None)
         self._status.setText("接続中" if connected else "未接続")
 
     def _log(self, text: str) -> None:
