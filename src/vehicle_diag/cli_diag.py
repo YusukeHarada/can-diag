@@ -9,7 +9,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
 
 import can
 import click
@@ -32,8 +31,6 @@ from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
 
 EXIT_ERROR = 1  # 接続エラー・タイムアウト・値の誤り
 EXIT_NEGATIVE_RESPONSE = 2  # ECU が否定応答を返した
-
-R = TypeVar("R", bound=ServiceResult)
 
 
 class _BadValue(click.BadParameter):
@@ -77,14 +74,14 @@ class _Connection:
             if logger is not None:
                 logger.close()
 
-    def run(self, label: str, call: Callable[[DiagnosticService], R]) -> R:
-        """接続して call を実行する。否定応答なら、表示して終了する。"""
+    def run(self, label: str, call: Callable[[DiagnosticService], ServiceResult]) -> None:
+        """接続して call を実行し、結果を表示する。"""
         with self.connect(label) as service:
             result = call(service)
         if result.nrc is not None:
-            click.echo(f"[NRC] {label}  NRC=0x{result.nrc:02X} ({result.nrc_name})")
+            click.echo(f"[NRC] {label}  {result.describe()}")
             sys.exit(EXIT_NEGATIVE_RESPONSE)
-        return result
+        click.echo(f"[OK]  {label}  {result.describe()}".rstrip())
 
 
 @click.group()
@@ -137,7 +134,9 @@ def diag(
             return DoIPTransport(ip, port, source_address, target_address)
         assert request_id is not None
         bus = resolve_bus_config(config_path, interface, channel, bitrate).bus
-        return CanTransport(bus, request_id, response_id)
+        return CanTransport(
+            lambda: open_bus(bus.interface, bus.channel, bus.bitrate), request_id, response_id
+        )
 
     ctx.obj = _Connection(create_transport, timeout, log_file)
 
@@ -148,9 +147,7 @@ def diag(
 def session(conn: _Connection, session_type: int) -> None:
     """0x10 セッション切り替え。例: session 03"""
     label = f"DiagnosticSessionControl 0x{session_type:02X}"
-    result = conn.run(label, lambda svc: svc.change_session(session_type))
-    timing = f"  P2={result.p2_ms}ms  P2*={result.p2_star_ms}ms" if result.p2_ms is not None else ""
-    click.echo(f"[OK]  {label}{timing}")
+    conn.run(label, lambda svc: svc.change_session(session_type))
 
 
 @diag.command()
@@ -160,7 +157,6 @@ def reset(conn: _Connection, reset_type: str) -> None:
     """0x11 ECU リセット。例: reset hard"""
     label = f"ECUReset {reset_type}"
     conn.run(label, lambda svc: svc.ecu_reset(RESET_TYPES[reset_type]))
-    click.echo(f"[OK]  {label}")
 
 
 @diag.command("clear-dtc")
@@ -171,7 +167,6 @@ def clear_dtc(conn: _Connection, group: int) -> None:
     """0x14 DTC 消去。"""
     label = f"ClearDiagnosticInformation group=0x{group:06X}"
     conn.run(label, lambda svc: svc.clear_dtc(group))
-    click.echo(f"[OK]  {label}")
 
 
 @diag.command("read-dtc")
@@ -183,10 +178,7 @@ def clear_dtc(conn: _Connection, group: int) -> None:
 def read_dtc(conn: _Connection, subfn: str, mask: int) -> None:
     """0x19 DTC 読み出し。"""
     label = f"ReadDTCInformation subFn=0x{subfn}"
-    result = conn.run(label, lambda svc: svc.read_dtc(int(subfn, 16), mask))
-    click.echo(f"[OK]  {label}  件数={len(result.records)}")
-    for record in result.records:
-        click.echo(f"      DTC=0x{record.dtc:06X}  status=0x{record.status:02X}")
+    conn.run(label, lambda svc: svc.read_dtc(int(subfn, 16), mask))
 
 
 @diag.command()
@@ -195,8 +187,7 @@ def read_dtc(conn: _Connection, subfn: str, mask: int) -> None:
 def rdbi(conn: _Connection, did: int) -> None:
     """0x22 DID 読み出し。例: rdbi F190"""
     label = f"ReadDataByIdentifier DID=0x{did:04X}"
-    result = conn.run(label, lambda svc: svc.read_data(did))
-    click.echo(f"[OK]  {label}  Data={result.data.hex(' ').upper()}")
+    conn.run(label, lambda svc: svc.read_data(did))
 
 
 @diag.command()
@@ -207,7 +198,6 @@ def wdbi(conn: _Connection, did: int, data: bytes) -> None:
     """0x2E DID 書き込み。例: wdbi F190 --data 4E4557"""
     label = f"WriteDataByIdentifier DID=0x{did:04X}"
     conn.run(label, lambda svc: svc.write_data(did, data))
-    click.echo(f"[OK]  {label}")
 
 
 @diag.command()
@@ -219,9 +209,7 @@ def wdbi(conn: _Connection, did: int, data: bytes) -> None:
 def routine(conn: _Connection, subfn: int, routine_id: int, option_record: bytes) -> None:
     """0x31 ルーチン制御。SUBFN: 01=開始 02=停止 03=結果取得。例: routine 01 0201"""
     label = f"RoutineControl subFn=0x{subfn:02X} ID=0x{routine_id:04X}"
-    result = conn.run(label, lambda svc: svc.routine_control(subfn, routine_id, option_record))
-    status = result.status_record.hex(" ").upper() or "-"
-    click.echo(f"[OK]  {label}  Status={status}")
+    conn.run(label, lambda svc: svc.routine_control(subfn, routine_id, option_record))
 
 
 @diag.command("tester-present")
@@ -230,7 +218,6 @@ def routine(conn: _Connection, subfn: int, routine_id: int, option_record: bytes
 def tester_present(conn: _Connection, suppress: bool) -> None:
     """0x3E TesterPresent。"""
     conn.run("TesterPresent", lambda svc: svc.tester_present(suppress_response=suppress))
-    click.echo(f"[OK]  TesterPresent{'  (応答抑制)' if suppress else ''}")
 
 
 @diag.command()

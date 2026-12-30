@@ -21,13 +21,15 @@ from PySide6.QtWidgets import (
 
 from vehicle_diag import __version__
 from vehicle_diag.gui.widgets.analyze_tab import AnalyzeTab
+from vehicle_diag.gui.widgets.diag_tab import DiagTab
 from vehicle_diag.gui.widgets.send_tab import SendTab
 from vehicle_diag.gui.widgets.stats_tab import StatsTab
 from vehicle_diag.gui.widgets.trace_tab import TraceTab
 from vehicle_diag.gui.worker import BusWorker
 from vehicle_diag.model import CanFrame
+from vehicle_diag.shared_bus import SharedBus
 
-_INTERFACES = ["virtual", "pcan", "kvaser", "socketcan", "serial"]
+_INTERFACES = ["virtual", "pcan", "kvaser", "socketcan", "serial", "udp_multicast"]
 _BITRATES = [125_000, 250_000, 500_000, 1_000_000]
 
 
@@ -35,7 +37,6 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self._worker: BusWorker | None = None
-        self._connected = False
         self.setWindowTitle(f"vehicle-diag  v{__version__}")
         self.resize(1100, 700)
         self._setup_toolbar()
@@ -90,11 +91,13 @@ class MainWindow(QMainWindow):
         self._trace_tab = TraceTab()
         self._stats_tab = StatsTab()
         self._send_tab = SendTab()
+        self._diag_tab = DiagTab()
         self._analyze_tab = AnalyzeTab()
 
         self._tabs.addTab(self._trace_tab, "Trace")
         self._tabs.addTab(self._stats_tab, "統計")
         self._tabs.addTab(self._send_tab, "送信")
+        self._tabs.addTab(self._diag_tab, "診断")
         self._tabs.addTab(self._analyze_tab, "ログ解析")
 
         self.setCentralWidget(self._tabs)
@@ -119,7 +122,9 @@ class MainWindow(QMainWindow):
             channel = channel_text
         bitrate = self._bitrate_spin.value()
 
+        self._connection_text = f"{interface}  ch={channel_text}  {bitrate} bps"
         self._worker = BusWorker(interface, channel, bitrate)
+        self._worker.connected.connect(self._on_bus_connected)
         self._worker.frame_received.connect(self._on_frame_received)
         self._worker.error_occurred.connect(self._on_bus_error)
         self._worker.stopped.connect(self._on_bus_stopped)
@@ -134,18 +139,23 @@ class MainWindow(QMainWindow):
         self._iface_combo.setEnabled(False)
         self._channel_edit.setEnabled(False)
         self._bitrate_spin.setEnabled(False)
-        self._connected = True
-        self._status_label.setText(f"接続中: {interface}  ch={channel_text}  {bitrate} bps")
+        self._status_label.setText(f"接続しています: {self._connection_text}")
 
     def _on_stop(self) -> None:
         if self._worker is not None:
             self._worker.stop()
 
+    @Slot(object)
+    def _on_bus_connected(self, shared: SharedBus) -> None:
+        self._send_tab.set_bus(shared)
+        self._diag_tab.set_bus(shared)
+        self._status_label.setText(f"接続中: {self._connection_text}")
+
     @Slot()
     def _on_bus_stopped(self) -> None:
         self._worker = None
         self._send_tab.set_bus(None)
-        self._connected = False
+        self._diag_tab.set_bus(None)
         self._start_btn.setEnabled(True)
         self._stop_btn.setEnabled(False)
         self._iface_combo.setEnabled(True)
@@ -155,8 +165,8 @@ class MainWindow(QMainWindow):
 
     @Slot(str)
     def _on_bus_error(self, msg: str) -> None:
+        # 切断後の表示は、続けて届く stopped で行う
         QMessageBox.critical(self, "バスエラー", msg)
-        self._on_bus_stopped()
 
     # ------------------------------------------------------------------
     # Frame handling
@@ -174,6 +184,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: object) -> None:
         if self._worker is not None:
             self._worker.stop()
+            self._worker.wait(1.0)
+        self._diag_tab.close_connection()
         super().closeEvent(event)
 
 

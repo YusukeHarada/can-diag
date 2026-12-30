@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import can
 
 from vehicle_diag.addressing import IdFilter, flow_control_id, response_filter
+from vehicle_diag.uds.definitions import is_response_pending
+from vehicle_diag.uds.service import DEFAULT_PENDING_TIMEOUT
 
 _ISOTP_MAX_LENGTH = 0xFFF
 _MAX_FC_WAITS = 10  # 連続して受け入れる FC(Wait) の回数 (N_WFTmax)
@@ -229,6 +231,27 @@ def recv_isotp_response(
         sn_expected += 1
 
     return _with_payload(msg, bytes(buf[:total_len]))
+
+
+def recv_uds_responses(
+    bus: can.BusABC,
+    request_id: int,
+    timeout: float,
+    is_extended: bool = True,
+    response_id: int | None = None,
+) -> Iterator[can.Message]:
+    """UDS の応答を順に返す。応答保留 (NRC 0x78) も返し、最終応答まで続ける。
+
+    最後まで受け取れなければ TimeoutError。
+    """
+    while True:
+        msg = recv_isotp_response(bus, request_id, timeout, is_extended, response_id)
+        if msg is None:
+            raise TimeoutError(f"タイムアウト ({timeout}s): 応答なし")
+        yield msg
+        if not is_response_pending(bytes(msg.data)):
+            return
+        timeout = max(timeout, DEFAULT_PENDING_TIMEOUT)
 
 
 def _with_payload(msg: can.Message, payload: bytes) -> can.Message:

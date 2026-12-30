@@ -11,7 +11,6 @@ from click.testing import CliRunner, Result
 
 from vehicle_diag.bus import open_bus
 from vehicle_diag.cli import main
-from vehicle_diag.config import BusConfig
 from vehicle_diag.simulator import CanSimulator
 from vehicle_diag.transport.can import CanTransport
 from vehicle_diag.uds.service import DiagnosticService
@@ -77,27 +76,23 @@ def test_bad_target_exits_1(args: list[str]) -> None:
 
 def test_connect_failures_are_connection_errors() -> None:
     for error in (can.CanInitializationError("x"), ImportError("x")):
-        with (
-            patch("vehicle_diag.transport.can.open_bus", side_effect=error),
-            pytest.raises(ConnectionError),
-        ):
-            CanTransport(BusConfig(), 0x7E0).connect()
+        with pytest.raises(ConnectionError):
+            CanTransport(MagicMock(side_effect=error), 0x7E0).connect()
 
 
 def test_bus_failures_are_connection_errors() -> None:
     bus = MagicMock(spec=can.BusABC)
     bus.send.side_effect = can.CanOperationError("x")
     bus.recv.side_effect = can.CanOperationError("x")
-    with patch("vehicle_diag.transport.can.open_bus", return_value=bus):
-        transport = CanTransport(BusConfig(), 0x7E0)
+    transport = CanTransport(lambda: bus, 0x7E0)
+    with pytest.raises(ConnectionError):
+        transport.send(b"\x3e\x00")  # 未接続
+    with transport:
         with pytest.raises(ConnectionError):
-            transport.send(b"\x3e\x00")  # 未接続
-        with transport:
-            with pytest.raises(ConnectionError):
-                transport.send(b"\x3e\x00")
-            with pytest.raises(ConnectionError):
-                transport.receive(0.1)
-        transport.disconnect()
+            transport.send(b"\x3e\x00")
+        with pytest.raises(ConnectionError):
+            transport.receive(0.1)
+    transport.disconnect()
     bus.shutdown.assert_called_once()
 
 
@@ -158,9 +153,6 @@ def test_functional_multi_frame_uses_physical_flow_control() -> None:
     bus.recv.side_effect = frames
     record: Callable[[can.Message], None] = sent.append
     bus.send.side_effect = record
-    with (
-        patch("vehicle_diag.transport.can.open_bus", return_value=bus),
-        CanTransport(BusConfig(), 0x7DF) as transport,
-    ):
+    with CanTransport(lambda: bus, 0x7DF) as transport:
         assert DiagnosticService(transport).read_data(0xF190).data == b"ABCDE"
     assert [(m.arbitration_id, m.is_extended_id) for m in sent] == [(0x7DF, False), (0x7E1, False)]

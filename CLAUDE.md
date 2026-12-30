@@ -7,6 +7,7 @@
 ```bash
 pip install -e ".[dev]"
 ruff check src tests && mypy && pytest   # CI と同じ。カバレッジ 100% 必須（gui/ は対象外）
+pip install -e ".[dev,gui]" && pytest tests/test_gui.py --no-cov   # GUI を変更したとき
 ```
 
 実機なしの動作確認:
@@ -33,7 +34,8 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 | `simulator.py` | 疑似 ECU（`SimulatedEcu`）と、それを DoIP / CAN で公開するクラス |
 | `sender.py` / `isotp.py` / `addressing.py` | CAN の送受信、ISO-TP、応答 CAN ID の導出 |
 | `decoder/` `reader/` `report/` `pipeline.py` `trace.py` `stats.py` | ログ解析 |
-| `gui/` | PySide6 GUI |
+| `shared_bus.py` | 1 つの CAN 接続を受信表示・送信・診断で共有する |
+| `gui/` | PySide6 GUI。通信は `gui/worker.py` の `TaskRunner` で別スレッドに出す |
 
 ## ルール
 
@@ -41,6 +43,8 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 - UDS のバイト列は `udsoncan`、DoIP のフレームは `doipclient` に任せる（シミュレータの DoIP 部分は検証相手なので独立に実装）。ISO-TP は `sender.py` をシミュレータも共用しているため、変更時は `can-isotp` など別の実装とも通信させて確認する。
 - 通信方式を増やすときは `Transport` を実装する。`DiagnosticService` は変更しない。
 - `Transport` の失敗は OSError 系、不正な引数・応答は ValueError で通知する。
+- CAN の受信は `SharedBus.pump()` だけが行う。GUI の各機能は `tap()` で得た Bus を使い、元の Bus から直接 recv しない（フレームを奪い合うため）。
+- 診断結果の文面は `ServiceResult.describe()` に置き、CLI と GUI で共用する。
 - CLI の終了コード: 0=成功、1=エラー、2=ECU の否定応答。
 
 ### UDS サービスを追加する手順
@@ -74,5 +78,5 @@ uds-client と uds-diag-tool-sub を本リポジトリへ統合している。
 | 2 | DoIP・診断サービス・シミュレータの移行 | 完了 |
 | 3 | 診断サービスを CAN (ISO-TP) でも使えるようにする | 完了 |
 | 4 | CSV 一括実行と入力チェックの移行 | 完了 |
-| 5 | GUI に診断タブを追加、送信タブの不具合修正 | 未着手 |
+| 5 | GUI に診断タブを追加、送信タブの不具合修正 | 完了 |
 | 6 | 旧リポジトリに移行先を記載してアーカイブ | 未着手 |

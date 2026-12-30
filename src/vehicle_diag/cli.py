@@ -24,11 +24,9 @@ from vehicle_diag.replay import compute_delays, replay_frames
 from vehicle_diag.report import csv_writer
 from vehicle_diag.report import html as html_report
 from vehicle_diag.send_list import run_send_list
-from vehicle_diag.sender import build_j1939_can_id, recv_isotp_response, send_isotp, send_raw_frame
+from vehicle_diag.sender import build_j1939_can_id, recv_uds_responses, send_isotp, send_raw_frame
 from vehicle_diag.stats import AnalysisResult
 from vehicle_diag.trace import TraceRow, build_payload_row, build_trace_rows
-from vehicle_diag.uds.definitions import is_response_pending
-from vehicle_diag.uds.service import DEFAULT_PENDING_TIMEOUT
 
 
 @click.group()
@@ -371,32 +369,27 @@ def send_uds(
     hex_str = " ".join(f"{b:02X}" for b in data)
     extended = is_extended_id(can_id)
     rows: list[TraceRow] = []
+    timed_out: TimeoutError | None = None
     try:
         with open_bus(cfg.bus.interface, cfg.bus.channel, cfg.bus.bitrate) as bus:
             send_isotp(bus, can_id, data, response_id=response_id, is_extended=extended)
             click.echo(f"送信: {can_id:08X}  {hex_str}")
-            while True:
-                msg = recv_isotp_response(
-                    bus, fc_can_id=can_id, timeout=timeout_s, response_id=response_id,
-                    is_extended=extended,
-                )
-                if msg is None:
-                    break
-                rows.append(build_payload_row(
-                    can_msg_to_frame(msg),
-                    enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939,
-                ))
-                if not is_response_pending(bytes(msg.data)):
-                    break
-                timeout_s = max(timeout_s, DEFAULT_PENDING_TIMEOUT)
+            try:
+                for msg in recv_uds_responses(bus, can_id, timeout_s, extended, response_id):
+                    rows.append(build_payload_row(
+                        can_msg_to_frame(msg),
+                        enable_uds=cfg.decode.uds, enable_j1939=cfg.decode.j1939,
+                    ))
+            except TimeoutError as exc:
+                timed_out = exc
     except Exception as exc:
         click.echo(f"エラー: {exc}", err=True)
         sys.exit(1)
 
     if rows:
         _print_trace(rows)
-    if msg is None:
-        click.echo(f"タイムアウト ({timeout_s}s): 応答なし", err=True)
+    if timed_out is not None:
+        click.echo(str(timed_out), err=True)
 
 
 @send.command(name="j1939")
