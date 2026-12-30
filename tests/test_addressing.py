@@ -1,6 +1,6 @@
 """Tests for ISO 15765-2 normal fixed addressing helpers."""
 
-from can_diag.addressing import flow_control_id, response_filter
+from vehicle_diag.addressing import flow_control_id, response_filter
 
 
 def test_physical_request_swaps_addresses() -> None:

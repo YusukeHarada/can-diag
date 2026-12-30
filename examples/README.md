@@ -1,6 +1,6 @@
 # examples/ — サンプルファイル一覧
 
-can-diag を試すためのサンプルファイルです。  
+vehicle-diag を試すためのサンプルファイルです。  
 実際の CAN バスや専用ハードウェアが不要で、仮想インターフェース（`virtual`）だけで動作確認できます。
 
 ---
@@ -9,9 +9,9 @@ can-diag を試すためのサンプルファイルです。
 
 | ファイル | 説明 | 関連コマンド |
 |---------|------|------------|
-| `can-diag.yaml` | バス接続・送信メッセージの設定ファイルサンプル | 全コマンド |
-| `sample.log` | candump 形式のトレースログ | `can-diag replay` |
-| `sample.asc` | Vector ASC 形式のトレースログ | `can-diag replay` |
+| `vehicle-diag.yaml` | バス接続・送信メッセージの設定ファイルサンプル | 全コマンド |
+| `sample.log` | candump 形式のトレースログ | `vehicle-diag replay` |
+| `sample.asc` | Vector ASC 形式のトレースログ | `vehicle-diag replay` |
 
 ---
 
@@ -19,25 +19,25 @@ can-diag を試すためのサンプルファイルです。
 
 ```bash
 # 設定ファイルをプロジェクトルートにコピーして編集
-cp examples/can-diag.yaml can-diag.yaml
+cp examples/vehicle-diag.yaml vehicle-diag.yaml
 
 # ASC ファイルをリプレイ（1倍速）
-can-diag replay examples/sample.asc --config can-diag.yaml
+vehicle-diag replay examples/sample.asc --config vehicle-diag.yaml
 
 # candump ログを 2 倍速でリプレイ
-can-diag replay examples/sample.log --config can-diag.yaml --speed 2.0
+vehicle-diag replay examples/sample.log --config vehicle-diag.yaml --speed 2.0
 
 # メッセージ一覧から選択して送信（対話型）
-can-diag send list --config can-diag.yaml
+vehicle-diag send list --config vehicle-diag.yaml
 
 # 生フレームを直接送信
-can-diag send raw --config can-diag.yaml --id 0x18DADAF9 02 10 01
+vehicle-diag send raw --config vehicle-diag.yaml --id 0x18DADAF9 02 10 01
 
 # UDS サービス送信（ReadDataByIdentifier VIN）
-can-diag send uds --config can-diag.yaml --id 0x18DADAF9 22 F1 90
+vehicle-diag send uds --config vehicle-diag.yaml --id 0x18DADAF9 22 F1 90
 
 # J1939 フレーム送信
-can-diag send j1939 --config can-diag.yaml \
+vehicle-diag send j1939 --config vehicle-diag.yaml \
   --priority 6 --pgn 0xF004 --sa 0xF9 --da 0xDA 22 F1 90
 ```
 
@@ -89,7 +89,7 @@ can-diag send j1939 --config can-diag.yaml \
 ## sample.asc — Vector ASC 形式
 
 Vector CANalyzer / CANoe が出力するテキストログ形式です。  
-can-diag replay はこの形式も直接読み込めます。
+vehicle-diag replay はこの形式も直接読み込めます。
 
 ### フォーマット
 
@@ -102,7 +102,7 @@ can-diag replay はこの形式も直接読み込めます。
 
 ---
 
-## can-diag.yaml — 設定ファイル
+## vehicle-diag.yaml — 設定ファイル
 
 可能な設定項目の全量と説明をコメントで記載しています。
 
@@ -111,7 +111,7 @@ interface: virtual   # 使用する CAN インターフェース
 channel: 0
 bitrate: 500000
 
-messages:            # can-diag send list で使うメッセージ定義
+messages:            # vehicle-diag send list で使うメッセージ定義
   - name: TesterPresent
     can_id: 0x18DADAF9
     data: [0x02, 0x3E, 0x00]
@@ -122,8 +122,8 @@ messages:            # can-diag send list で使うメッセージ定義
 
 ```bash
 # 設定ファイルの interface を pcan に上書き
-can-diag replay examples/sample.asc \
-  --config can-diag.yaml --interface pcan --bitrate 250000
+vehicle-diag replay examples/sample.asc \
+  --config vehicle-diag.yaml --interface pcan --bitrate 250000
 ```
 
 ---
@@ -134,6 +134,6 @@ HW ドライバのインストール後、`interface` を変更するだけで�
 
 | ハードウェア | interface 値 | 追加インストール |
 |------------|-------------|----------------|
-| PEAK PCAN-USB | `pcan` | `pip install "can-diag[pcan]"` + PCANドライバ |
-| Kvaser | `kvaser` | `pip install "can-diag[kvaser]"` + Kvaserドライバ |
+| PEAK PCAN-USB | `pcan` | `pip install "vehicle-diag[pcan]"` + PCANドライバ |
+| Kvaser | `kvaser` | `pip install "vehicle-diag[kvaser]"` + Kvaserドライバ |
 | 仮想バス（テスト用） | `virtual` | 不要 |

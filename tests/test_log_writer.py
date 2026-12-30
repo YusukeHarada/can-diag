@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from can_diag.log_writer import (
+from vehicle_diag.log_writer import (
     AscWriter,
     CandumpWriter,
     JsonlWriter,
     open_log_writer,
 )
-from can_diag.model import CanFrame, Direction
+from vehicle_diag.model import CanFrame, Direction
 
 
 def _frame(

@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import can
 
-from can_diag.config import MessageDef
-from can_diag.send_list import (
+from vehicle_diag.config import MessageDef
+from vehicle_diag.send_list import (
     PeriodicSender,
     format_message_table,
     parse_input,
@@ -244,7 +244,7 @@ def test_run_periodic_start_and_stop() -> None:
     """周期送信メッセージを同じ番号で 2 回入力すると開始→停止になること。"""
     bus = _mock_bus()
     msg = _msg(interval_ms=100)
-    with patch("can_diag.send_list.threading.Timer") as mock_timer_cls:
+    with patch("vehicle_diag.send_list.threading.Timer") as mock_timer_cls:
         mock_timer = MagicMock()
         mock_timer_cls.return_value = mock_timer
         output = _run([msg], inputs=["1", "1", "q"], bus=bus)
@@ -267,7 +267,7 @@ def test_run_periodic_senders_stopped_on_exit() -> None:
     """ループ終了時に全周期送信が停止されること。"""
     bus = _mock_bus()
     msg = _msg(interval_ms=50)
-    with patch("can_diag.send_list.threading.Timer") as mock_timer_cls:
+    with patch("vehicle_diag.send_list.threading.Timer") as mock_timer_cls:
         mock_timer = MagicMock()
         mock_timer_cls.return_value = mock_timer
         _run([msg], inputs=["1", "q"], bus=bus)
@@ -289,7 +289,7 @@ def test_run_periodic_on_send_callback_prints() -> None:
     """周期送信の on_send コールバックが出力を出すこと。"""
     bus = _mock_bus()
     msg = _msg(can_id=0x18FF0001, data=[0x01], interval_ms=50)
-    with patch("can_diag.send_list.threading.Timer") as mock_timer_cls:
+    with patch("vehicle_diag.send_list.threading.Timer") as mock_timer_cls:
         mock_timer = MagicMock()
         mock_timer_cls.return_value = mock_timer
         output = _run([msg], inputs=["1", "q"], bus=bus)
@@ -299,7 +299,7 @@ def test_run_periodic_on_send_callback_prints() -> None:
     # _fire で呼ばれる on_send を直接実行して出力を確認
     sender = PeriodicSender(bus, msg, on_send=lambda m: None)
     sender._active = True
-    with patch("can_diag.send_list.threading.Timer") as t:
+    with patch("vehicle_diag.send_list.threading.Timer") as t:
         t.return_value = MagicMock()
         sender._fire()
     bus.send.assert_called()
@@ -326,14 +326,14 @@ def test_periodic_on_send_cb_prints_output() -> None:
     msg = _msg(can_id=0x18FF0001, data=[0xAB], interval_ms=50)
 
     def fake_on_send(m: object) -> None:
-        from can_diag.config import MessageDef as _MD
+        from vehicle_diag.config import MessageDef as _MD
         assert isinstance(m, _MD)
         d = " ".join(f"{b:02X}" for b in msg.data)
         printed.append(f"周期送信: {msg.can_id:08X}  {d}")
 
     sender = PeriodicSender(bus, msg, on_send=fake_on_send)
     sender._active = True
-    with patch("can_diag.send_list.threading.Timer") as t:
+    with patch("vehicle_diag.send_list.threading.Timer") as t:
         t.return_value = MagicMock()
         sender._fire()
 
@@ -367,7 +367,7 @@ def test_run_periodic_cb_actually_prints_on_fire() -> None:
         except StopIteration:
             raise EOFError from None
 
-    with patch("can_diag.send_list.PeriodicSender", mock_sender_cls):
+    with patch("vehicle_diag.send_list.PeriodicSender", mock_sender_cls):
         run_send_list(
             bus, [msg], on_print=printed.append,
             stop_event=stop, input_fn=fake_input,

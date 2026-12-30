@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import can
 
-from can_diag.model import CanFrame, Direction
-from can_diag.replay import compute_delays, replay_frames
+from vehicle_diag.model import CanFrame, Direction
+from vehicle_diag.replay import compute_delays, replay_frames
 
 
 def _frame(ts: float, can_id: int = 0x18FF0001, data: bytes = b"\x01") -> CanFrame:

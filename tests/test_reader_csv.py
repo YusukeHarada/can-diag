@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from can_diag.model import Direction
-from can_diag.reader import csv_reader
+from vehicle_diag.model import Direction
+from vehicle_diag.reader import csv_reader
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

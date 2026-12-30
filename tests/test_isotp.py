@@ -1,7 +1,7 @@
 """Tests for ISO-TP reassembler."""
 
-from can_diag.isotp import IsoTpReassembler, reassemble
-from can_diag.model import CanFrame
+from vehicle_diag.isotp import IsoTpReassembler, reassemble
+from vehicle_diag.model import CanFrame
 
 
 def _frame(can_id: int, data: bytes, ts: float = 0.0) -> CanFrame:

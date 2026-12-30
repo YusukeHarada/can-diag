@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import can
 from pytest import approx as pytest_approx
 
-from can_diag.sender import (
+from vehicle_diag.sender import (
     _stmin_to_seconds,
     build_isotp_frames,
     build_j1939_can_id,
@@ -259,7 +259,7 @@ def test_send_isotp_stmin_respected() -> None:
     """STmin > 0 のとき time.sleep が呼ばれること。"""
     mock_bus = MagicMock(spec=can.BusABC)
     mock_bus.recv.return_value = _make_fc(fs=0, block_size=0, stmin=0x0A)  # 10ms
-    with patch("can_diag.sender.time.sleep") as mock_sleep:
+    with patch("vehicle_diag.sender.time.sleep") as mock_sleep:
         send_isotp(mock_bus, 0x18DADAF9, bytes(20))
     assert mock_sleep.call_count == 2  # CF 2 枚分
 

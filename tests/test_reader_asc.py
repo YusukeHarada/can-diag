@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import can
 
-from can_diag.model import Direction
-from can_diag.reader import asc
+from vehicle_diag.model import Direction
+from vehicle_diag.reader import asc
 
 
 def _make_msg(

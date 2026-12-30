@@ -5,12 +5,12 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from can_diag.config import (
+from vehicle_diag.config import (
     BusConfig,
-    CanDiagConfig,
     DecodeConfig,
     FilterConfig,
     MessageDef,
+    VehicleDiagConfig,
     load_config,
 )
 
@@ -130,8 +130,8 @@ def test_load_config_channel_as_string() -> None:
 # データクラスのデフォルト値
 # ---------------------------------------------------------------------------
 
-def test_can_diag_config_defaults() -> None:
-    cfg = CanDiagConfig()
+def test_vehicle_diag_config_defaults() -> None:
+    cfg = VehicleDiagConfig()
     assert isinstance(cfg.bus, BusConfig)
     assert isinstance(cfg.decode, DecodeConfig)
     assert isinstance(cfg.filters, FilterConfig)
