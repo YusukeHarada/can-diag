@@ -15,7 +15,7 @@
 | J1939 | 対応 | — |
 | GUI | 対応 | 診断のみ |
 
-[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能は、このリポジトリに統合しました。コマンドの対応は[旧ツールからの移行](#旧ツールからの移行)を参照してください。
+[uds-client](https://github.com/YusukeHarada/uds-client) と [uds-diag-tool-sub](https://github.com/YusukeHarada/uds-diag-tool-sub) の機能は、このリポジトリに統合しました。
 
 ---
 
@@ -38,7 +38,6 @@
 - [設定ファイル](#設定ファイルyaml)
 - [ハードウェア接続](#ハードウェア接続)
 - [CAN ログの保存](#can-ログの保存)
-- [旧ツールからの移行](#旧ツールからの移行)
 - [開発](#開発)
 - [ライセンス](#ライセンス)
 
@@ -741,38 +740,6 @@ vehicle-diag analyze trace.log
 # 保存したログをリプレイ
 vehicle-diag replay trace.log --config vehicle-diag.yaml
 ```
-
----
-
-## 旧ツールからの移行
-
-旧ツールのコマンドは残していません。次のように置き換えてください。
-
-### uds-client
-
-| 旧 | 新 |
-|----|----|
-| `python main.py --ip <IP> rdbi F190` | `vehicle-diag diag --ip <IP> rdbi F190`（他のサブコマンドも同じ名前） |
-| `--logfile` | `--log-file`（指定したときだけ記録） |
-| `python ecu_simulator.py` | `vehicle-diag simulate` |
-| `python gui_main.py` | `vehicle-diag gui` の「診断」タブ |
-
-### uds-diag-tool-sub（`udsdiag`）
-
-| 旧 | 新 |
-|----|----|
-| `client --transport ethernet --mode live --doip --host <IP> --doip-target-address 0x0001 --input a.csv --output b.csv` | `diag --ip <IP> --target-address 0001 batch a.csv --output b.csv` |
-| `client --transport j1939 --mode live --interface can0 --response-can-id 0x18DAF9DA ...` | `diag --interface socketcan --channel can0 --id 18DADAF9 batch a.csv --output b.csv` |
-| `client --mode simulate`（送信せずに確認） | `diag batch a.csv --dry-run` |
-| `server` / `serve`（疑似応答） | `simulate`（応答内容の指定は不可） |
-| `receive`、DoIP でない独自の UDP 通信 | 廃止 |
-
-入力 CSV はそのまま使えますが、次の点が変わります。
-
-- 数値は常に 16 進数として読む（旧ツールは `0x` のない値を 10 進数として読んでいた）
-- `0x14` は `payload_hex` に対象グループが必要（全消去は `FF FF FF`）
-- `0x3E` の `01` はエラーになる。応答を抑制する場合は `80` を指定する
-- 出力 CSV の列が変わった
 
 ---
 
