@@ -42,8 +42,8 @@ class CandumpWriter(LogWriter):
 
     def write(self, frame: CanFrame) -> None:
         data_hex = frame.data.hex().upper()
-        ext = "X" if frame.is_extended else ""
-        can_id = f"{frame.can_id:08X}{ext}" if frame.is_extended else f"{frame.can_id:03X}"
+        # candump では桁数で区別する（8 桁 = 29-bit、3 桁 = 11-bit）
+        can_id = f"{frame.can_id:08X}" if frame.is_extended else f"{frame.can_id:03X}"
         self._fp.write(f"({frame.timestamp:.6f}) {self._interface} {can_id}#{data_hex}\n")
         self._fp.flush()
 

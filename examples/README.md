@@ -1,7 +1,7 @@
 # examples/ — サンプルファイル一覧
 
 vehicle-diag を試すためのサンプルファイルです。  
-実際の CAN バスや専用ハードウェアが不要で、仮想インターフェース（`virtual`）だけで動作確認できます。  
+CAN ハードウェアがなくても、コマンドの動きを確認できます。ただし `virtual` に送ったフレームはどこにも届かないため、`send uds` は応答なしになります。  
 Ethernet (DoIP) の診断は、サンプルファイルなしで `vehicle-diag simulate` を使って試せます（[README](../README.md) を参照）。
 
 ---
@@ -11,8 +11,9 @@ Ethernet (DoIP) の診断は、サンプルファイルなしで `vehicle-diag s
 | ファイル | 説明 | 関連コマンド |
 |---------|------|------------|
 | `vehicle-diag.yaml` | バス接続・送信メッセージの設定ファイルサンプル | 全コマンド |
-| `sample.log` | candump 形式のトレースログ | `vehicle-diag replay` |
-| `sample.asc` | Vector ASC 形式のトレースログ | `vehicle-diag replay` |
+| `sample.log` | candump 形式のトレースログ | `analyze` / `replay` |
+| `sample.asc` | Vector ASC 形式のトレースログ | `analyze` / `replay` |
+| `uds_requests.csv` | UDS リクエストの一覧 | `diag batch` |
 
 ---
 
@@ -55,8 +56,8 @@ vehicle-diag send j1939 --config vehicle-diag.yaml \
 ### サンプルの内容
 
 ```
-(0.000100) vcan0 18DADAF9#021001000000000000
-(0.003500) vcan0 18DAF9DA#025001000000000000
+(0.000100) vcan0 18DADAF9#0210010000000000
+(0.003500) vcan0 18DAF9DA#0250010000000000
 (0.050000) vcan0 18DADAF9#100A22F190414243
 (0.050020) vcan0 18DAF9DA#3000000000000000
 (0.050040) vcan0 18DADAF9#2144454647000000
@@ -80,7 +81,8 @@ vehicle-diag send j1939 --config vehicle-diag.yaml \
 ```
 0x18DADAF9 を 2進数で展開:
   ビット28-26: 110      → Priority = 6
-  ビット25-16: 11011010 → PF (PDU Format) = 0xDA
+  ビット25-24: 00       → EDP / DP
+  ビット23-16: 11011010 → PF (PDU Format) = 0xDA
   ビット15-8:  11011010 → PS (PDU Specific) = DA(宛先) = 0xDA
   ビット7-0:   11111001 → SA (Source Address) = 0xF9（テスター）
 ```
@@ -116,7 +118,7 @@ vehicle-diag diag --ip 127.0.0.1 batch examples/uds_requests.csv       # ター�
 
 ## vehicle-diag.yaml — 設定ファイル
 
-可能な設定項目の全量と説明をコメントで記載しています。
+設定できる項目をすべて、説明のコメント付きで記載しています。
 
 ```yaml
 interface: virtual   # 使用する CAN インターフェース

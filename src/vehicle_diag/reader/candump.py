@@ -15,7 +15,7 @@ from vehicle_diag.model import CanFrame, Direction
 
 # (1234567890.123456) vcan0 18DADAF9#22F190
 _LINE_RE = re.compile(
-    r"\((\d+\.\d+)\)\s+\S+\s+([0-9A-Fa-f]+)#([0-9A-Fa-f]*)"
+    r"\((\d+\.\d+)\)\s+\S+\s+([0-9A-Fa-f]+)X?#([0-9A-Fa-f]*)"  # X は旧版の live が付けていた
 )
 
 
