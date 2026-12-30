@@ -118,3 +118,28 @@ def test_simulate_port_in_use(sim: DoIPSimulator) -> None:
     result = CliRunner().invoke(main, ["simulate", "--port", str(sim.port)])
     assert result.exit_code == 1
     assert "[ERROR]" in result.output
+
+
+def test_target_from_config(sim: DoIPSimulator, tmp_path: Path) -> None:
+    config = tmp_path / "c.yaml"
+    config.write_text(
+        f"diag: {{ip: 127.0.0.1, port: {sim.port}, target_address: 0x2000}}", encoding="utf-8"
+    )
+    base = ["diag", "--config", str(config)]
+    wrong = CliRunner().invoke(main, [*base, "rdbi", "F190"])
+    assert wrong.exit_code == 1
+    assert "確認: ECU の論理アドレス" in wrong.output
+    options = ["--target-address", "1000", "--source-address", "0E00", "--timeout", "3"]
+    result = CliRunner().invoke(main, [*base, *options, "rdbi", "F190"])
+    assert result.exit_code == 0, result.output
+    assert "仮想バス" not in result.output
+
+
+def test_id_option_overrides_configured_target(tmp_path: Path) -> None:
+    """設定ファイルが DoIP でも、--id を指定すれば CAN で接続すること。"""
+    config = tmp_path / "c.yaml"
+    config.write_text("interface: no_such\ndiag: {ip: 127.0.0.1}", encoding="utf-8")
+    args = ["diag", "--config", str(config), "--id", "7E0", "--response-id", "7E8", "rdbi", "F190"]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 1
+    assert "no_such (channel=0) に接続できません" in result.output

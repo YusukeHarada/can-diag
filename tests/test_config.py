@@ -11,6 +11,7 @@ import pytest
 from vehicle_diag.config import (
     BusConfig,
     DecodeConfig,
+    DiagConfig,
     FilterConfig,
     MessageDef,
     VehicleDiagConfig,
@@ -152,6 +153,11 @@ def test_message_def_no_interval() -> None:
     ("filters:\n  id: [123]", "知らない項目です: filters.id"),
     ("- a", "設定ファイル は"),
     ("a: [", "YAML の書式"),
+    ("diag:\n  adress: 1", "知らない項目です: diag.adress"),
+    ("diag:\n  ip: 10.0.0.1\n  id: 0x7E0", "どちらか一方"),
+    ("diag:\n  target_address: 1000", "0x を付けた 16 進数で書いてください（例: 0x1000）"),
+    ("diag:\n  id: 7E0", "例: 0x7E0"),
+    ("diag:\n  timeout: long", "diag.timeout は秒数"),
     ("bitrate: fast", "bitrate は数値"),
     ("bitrate: true", "bitrate は数値"),
     ("filters:\n  direction: up", "filters.direction"),
@@ -170,3 +176,18 @@ def test_mistakes_are_reported(tmp_path: Path, content: str, message: str) -> No
 
 def test_shipped_sample_config_is_valid() -> None:
     assert len(load_config(Path("examples/vehicle-diag.yaml")).messages) == 3
+
+
+def test_diag_target(tmp_path: Path) -> None:
+    path = tmp_path / "c.yaml"
+    path.write_text(
+        "diag: {ip: 10.0.0.1, port: 1, source_address: 0x0E80, target_address: 0x1001, timeout: 5}",
+        encoding="utf-8",
+    )
+    assert load_config(path).diag == DiagConfig("10.0.0.1", 1, 0x0E80, 0x1001, timeout=5.0)
+
+
+def test_filter_ids_accept_0x(tmp_path: Path) -> None:
+    path = tmp_path / "c.yaml"
+    path.write_text("filters: {ids: [0x123, 456, 18DADAF9]}", encoding="utf-8")
+    assert load_config(path).filters.ids == ["0x123", "456", "18DADAF9"]

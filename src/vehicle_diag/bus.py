@@ -26,6 +26,13 @@ def open_bus(interface: str, channel: str | int, bitrate: int) -> can.BusABC:
     """Open a CAN bus connection.
 
     Use interface="virtual" for hardware-free development and testing.
+
+    Raises:
+        ConnectionError: 接続できない場合。ドライバがないときに python-can が出す例外は
+            種類がまちまち（NameError など）なので、ここでそろえる。
     """
     normalized = _normalize_channel(interface, channel)
-    return can.Bus(interface=interface, channel=normalized, bitrate=bitrate)
+    try:
+        return can.Bus(interface=interface, channel=normalized, bitrate=bitrate)
+    except Exception as exc:
+        raise ConnectionError(f"{interface} (channel={channel}) に接続できません: {exc}") from exc

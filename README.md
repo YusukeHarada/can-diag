@@ -156,8 +156,6 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
    vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --bitrate 500000 --id 7E0 rdbi F190
    ```
 
-毎回同じ接続先を使う場合は、[設定ファイル](#設定ファイルyaml)に書いておけます。
-
 ### Ethernet (DoIP)
 
 ECU の IP アドレスと論理アドレスを指定します。
@@ -166,23 +164,46 @@ ECU の IP アドレスと論理アドレスを指定します。
 vehicle-diag diag --ip 192.168.0.10 --target-address 1000 rdbi F190
 ```
 
+### 接続先を設定ファイルに書く
+
+毎回同じ ECU につなぐ場合は、接続先を設定ファイルに書いておくと、コマンドが短くなります。
+
+```yaml
+# ecu.yaml（DoIP の例）
+diag:
+  ip: 192.168.0.10
+  target_address: 0x1000
+```
+
+```yaml
+# ecu.yaml（CAN の例）
+interface: pcan
+channel: PCAN_USBBUS1
+bitrate: 500000
+diag:
+  id: 0x7E0
+```
+
+```bash
+vehicle-diag diag --config ecu.yaml rdbi F190
+```
+
+`--ip` や `--id` などのオプションを付けると、設定ファイルより優先されます。
+
 CAN ID や論理アドレスなど、事前に調べる項目は [UDS 通信仕様 記入シート](docs/uds-spec-sheet.md)にまとめています。
 
 ---
 
 ## 困ったときは
 
+よくあるエラーでは、メッセージの下に「確認:」として確かめることを表示します。
+
 | 表示・症状 | 確認すること |
 |-----------|-------------|
 | `応答がありません` / `タイムアウト` | `--interface` の指定漏れ（省略すると `virtual`）、通信速度、CAN ID、ECU の電源。`live` でフレームが見えるかを先に確かめる |
-| `Connection refused` | IP アドレスとポート。シミュレータの場合は起動しているか |
-| `Diagnostic request rejected ... code: 3` | ECU の論理アドレス（`--target-address`）が違う |
 | `[NRC] ... requestOutOfRange` | 通信は正常。その DID やルーチンに ECU が対応していない |
 | `[NRC] ... InActiveSession` | 今のセッションでは使えない。`diag batch` か GUI で、セッションを切り替えてから続けて実行する |
 | `[NRC] ... securityAccessDenied` | セキュリティ解除（0x27）が必要。このツールは未対応 |
-| `pcanbasic library not found` | PCAN ドライバが入っていない |
-| `msgpack not installed` | `pip install ".[multicast]"` を実行する |
-| `Address already in use`（`simulate`） | 別のシミュレータが動いている。止めるか `--port` で別の番号にする |
 | `No such option '--ip'` | `--ip` などの接続先は `diag` の直後に書く（`diag --ip ... rdbi F190`） |
 
 ---
@@ -231,6 +252,8 @@ vehicle-diag gui
 3. サービスを選んで **実行** をクリック
 
 切断するまで 1 つの接続を使い続けます。切り替えたセッションを保ちたい場合は「セッションを維持」にチェックを入れてください（ECU のセッションは、通常 5 秒間通信がないと既定に戻ります）。
+
+ツールバーと、送信・診断タブの接続先や CAN ID は、終了時に保存され、次に起動したときに戻ります。
 
 CSV での一括実行は CLI の `diag batch` を使ってください。
 
@@ -740,7 +763,7 @@ vehicle-diag diag --interface udp_multicast --channel 239.74.163.2 --id 7E0 rdbi
 
 ## 設定ファイル（YAML）
 
-`vehicle-diag live` / `replay` / `send` / `diag` / `simulate` の各コマンドは、YAML 設定ファイルに対応しています（GUI と、`diag` の DoIP 接続先は未対応）。
+`vehicle-diag live` / `replay` / `send` / `diag` / `simulate` の各コマンドは、YAML 設定ファイルに対応しています（GUI は未対応。代わりに前回の入力を覚えます）。`simulate` で使うのは CAN のバス接続だけです。
 
 ```bash
 # サンプルをコピーして使う
@@ -753,7 +776,16 @@ interface: virtual   # pcan / kvaser / socketcan など
 channel: 0
 bitrate: 500000
 
-# デコード設定（live / replay / send list で使用）
+# 診断の接続先（diag 用）。ip (DoIP) か id (CAN) のどちらか一方
+diag:
+  ip: 192.168.0.10
+  port: 13400
+  source_address: 0x0E00
+  target_address: 0x1000
+  # id: 0x7E0          # CAN の場合。response_id は多くの場合省略可
+  timeout: 2.0         # 応答を待つ時間 [秒]
+
+# デコード設定（live / send uds で使用）
 decode:
   uds: true
   j1939: true

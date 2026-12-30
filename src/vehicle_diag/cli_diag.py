@@ -14,7 +14,13 @@ import can
 import click
 
 from vehicle_diag.bus import open_bus
-from vehicle_diag.cli_common import bus_options, resolve_bus_config
+from vehicle_diag.cli_common import (
+    bus_options,
+    override_bus_config,
+    read_config,
+    resolve_bus_config,
+)
+from vehicle_diag.hints import explain
 from vehicle_diag.simulator import CanSimulator, DoIPSimulator
 from vehicle_diag.transport import Transport
 from vehicle_diag.transport.can import CanTransport
@@ -68,7 +74,7 @@ class _Connection:
             with self.create_transport() as transport:
                 yield DiagnosticService(transport, logger=logger, timeout=self.timeout)
         except (OSError, ValueError) as exc:
-            click.echo(f"[ERROR] {label}: {exc}", err=True)
+            click.echo(f"[ERROR] {label}: {explain(exc)}", err=True)
             sys.exit(EXIT_ERROR)
         finally:
             if logger is not None:
@@ -86,38 +92,38 @@ class _Connection:
 
 @click.group()
 @click.option("--ip", default=None, help="[DoIP] ECU の IP アドレス")
-@click.option("--port", type=int, default=DEFAULT_PORT, show_default=True, help="[DoIP] ポート")
+@click.option("--port", type=int, default=None, help=f"[DoIP] ポート  [default: {DEFAULT_PORT}]")
 @click.option(
-    "--source-address", type=hex_int, default=f"{DEFAULT_SOURCE_ADDRESS:04X}", show_default=True,
-    help="[DoIP] テスターの論理アドレス (hex)",
+    "--source-address", type=hex_int, default=None,
+    help=f"[DoIP] テスターの論理アドレス (hex)  [default: {DEFAULT_SOURCE_ADDRESS:04X}]",
 )
 @click.option(
-    "--target-address", type=hex_int, default=f"{DEFAULT_TARGET_ADDRESS:04X}", show_default=True,
-    help="[DoIP] ECU の論理アドレス (hex)",
+    "--target-address", type=hex_int, default=None,
+    help=f"[DoIP] ECU の論理アドレス (hex)  [default: {DEFAULT_TARGET_ADDRESS:04X}]",
 )
 @click.option("--id", "request_id", type=hex_int, default=None,
               help="[CAN] リクエストの CAN ID (hex)。7FF 以下なら 11-bit で送信")
 @click.option("--response-id", type=hex_int, default=None,
               help="[CAN] 応答の CAN ID (hex)。--id が 18DA/18DB 形式か 7E0〜7E7 / 7DF なら省略可")
 @bus_options
-@click.option("--timeout", type=float, default=DEFAULT_TIMEOUT, show_default=True,
-              help="応答待ちタイムアウト [s]")
+@click.option("--timeout", type=float, default=None,
+              help=f"応答待ちタイムアウト [s]  [default: {DEFAULT_TIMEOUT}]")
 @click.option("--log-file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="送受信ログの追記先 (JSON Lines)")
 @click.pass_context
 def diag(
     ctx: click.Context,
     ip: str | None,
-    port: int,
-    source_address: int,
-    target_address: int,
+    port: int | None,
+    source_address: int | None,
+    target_address: int | None,
     request_id: int | None,
     response_id: int | None,
     config_path: Path | None,
     interface: str | None,
     channel: str | None,
     bitrate: int | None,
-    timeout: float,
+    timeout: float | None,
     log_file: Path | None,
 ) -> None:
     """ECU を診断する。--ip なら Ethernet (DoIP)、--id なら CAN で接続する。
@@ -125,20 +131,38 @@ def diag(
     \b
     例: diag --ip 192.168.0.10 rdbi F190
         diag --interface pcan --channel PCAN_USBBUS1 --id 18DADAF9 rdbi F190
+        diag --config vehicle-diag.yaml rdbi F190  （接続先は設定ファイルの diag）
     """
+    cfg = read_config(config_path)
+    target = cfg.diag
+    if ip is not None or request_id is not None:  # 接続方式の指定は、設定ファイルより優先する
+        target.ip, target.id, target.response_id = ip, request_id, None
+    if response_id is not None:
+        target.response_id = response_id
+    if port is not None:
+        target.port = port
+    if source_address is not None:
+        target.source_address = source_address
+    if target_address is not None:
+        target.target_address = target_address
+    if timeout is not None:
+        target.timeout = timeout
 
     def create_transport() -> Transport:
-        if (ip is None) == (request_id is None):
+        if (target.ip is None) == (target.id is None):
             raise _BadValue("--ip (DoIP) と --id (CAN) のどちらか一方を指定してください")
-        if ip is not None:
-            return DoIPTransport(ip, port, source_address, target_address)
-        assert request_id is not None
-        bus = resolve_bus_config(config_path, interface, channel, bitrate).bus
+        if target.ip is not None:
+            return DoIPTransport(
+                target.ip, target.port, target.source_address, target.target_address
+            )
+        assert target.id is not None
+        override_bus_config(cfg, interface, channel, bitrate)
+        bus = cfg.bus
         return CanTransport(
-            lambda: open_bus(bus.interface, bus.channel, bus.bitrate), request_id, response_id
+            lambda: open_bus(bus.interface, bus.channel, bus.bitrate), target.id, target.response_id
         )
 
-    ctx.obj = _Connection(create_transport, timeout, log_file)
+    ctx.obj = _Connection(create_transport, target.timeout, log_file)
 
 
 @diag.command()
@@ -346,5 +370,5 @@ def simulate(
     except KeyboardInterrupt:
         click.echo("停止しました")
     except (OSError, ValueError, ImportError, can.CanError) as exc:
-        click.echo(f"[ERROR] シミュレータを実行できません: {exc}", err=True)
+        click.echo(f"[ERROR] シミュレータを実行できません: {explain(exc)}", err=True)
         sys.exit(EXIT_ERROR)

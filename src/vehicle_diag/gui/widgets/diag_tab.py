@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from vehicle_diag.gui.remember import Field
 from vehicle_diag.gui.worker import TaskRunner
+from vehicle_diag.hints import explain
 from vehicle_diag.shared_bus import SharedBus
 from vehicle_diag.transport import Transport
 from vehicle_diag.transport.can import CanTransport
@@ -83,6 +85,21 @@ class DiagTab(QWidget):
         self._keep_alive_timer.timeout.connect(self._send_keep_alive)
         self._keep_alive_timer.start()
         self._update_enabled()
+
+    def remembered_fields(self) -> dict[str, Field]:
+        """次の起動時に戻す入力欄。書き込むデータは、誤って送らないように含めない。"""
+        return {
+            "diag/kind": self._kind,
+            "diag/request_id": self._request_id,
+            "diag/response_id": self._response_id,
+            "diag/ip": self._ip,
+            "diag/port": self._port,
+            "diag/source": self._source,
+            "diag/target": self._target,
+            "diag/timeout": self._timeout,
+            "diag/log_path": self._log_path,
+            "diag/read_did": self._read_did,
+        }
 
     # --- UI ---
 
@@ -340,7 +357,7 @@ class DiagTab(QWidget):
             self._update_enabled()
 
         def failed(exc: Exception) -> None:
-            self._log(f"[ERROR] 接続できません: {exc}")
+            self._log(f"[ERROR] 接続できません: {explain(exc)}")
 
         self._runner.run(connect, connected, failed)
 
@@ -383,7 +400,7 @@ class DiagTab(QWidget):
                 self._log(f"{mark} {label}  {result.describe()}".rstrip())
 
         def failed(exc: Exception) -> None:
-            self._log(f"[ERROR] {label}: {exc}")
+            self._log(f"[ERROR] {label}: {explain(exc)}")
             if isinstance(exc, OSError) and not isinstance(exc, TimeoutError):
                 self._disconnect("接続が切れました")
 
