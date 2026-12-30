@@ -191,3 +191,14 @@ def test_filter_ids_accept_0x(tmp_path: Path) -> None:
     path = tmp_path / "c.yaml"
     path.write_text("filters: {ids: [0x123, 456, 18DADAF9]}", encoding="utf-8")
     assert load_config(path).filters.ids == ["0x123", "456", "18DADAF9"]
+
+
+def test_yaml_anchor_can_be_used(tmp_path: Path) -> None:
+    path = tmp_path / "c.yaml"
+    path.write_text(
+        "messages:\n"
+        "  - &base {name: A, can_id: 1, data: [1]}\n"
+        "  - {<<: *base, name: B}\n",
+        encoding="utf-8",
+    )
+    assert [m.name for m in load_config(path).messages] == ["A", "B"]

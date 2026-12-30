@@ -10,7 +10,7 @@ from typing import Literal
 
 from vehicle_diag.uds.definitions import DID_SIDS
 from vehicle_diag.uds.service import DiagnosticService
-from vehicle_diag.uds.services import check_request
+from vehicle_diag.uds.services import ReadDataResult, check_request
 
 INPUT_FIELDS = ("service_id", "did", "payload_hex")
 OUTPUT_FIELDS = ("line", "request_hex", "status", "response_hex", "nrc", "message")
@@ -126,7 +126,10 @@ def run_batch(
                 )
             else:
                 result = BatchResult(
-                    request, "positive" if response.raw else "suppressed", response.raw
+                    request,
+                    "positive" if response.raw else "suppressed",
+                    response.raw,
+                    message=response.text if isinstance(response, ReadDataResult) else "",
                 )
         yield result
         if disconnected or (stop_on_error and result.status in ("negative", "error")):

@@ -14,6 +14,7 @@ Ethernet (DoIP) の診断は、サンプルファイルなしで `vehicle-diag s
 | `sample.log` | candump 形式のトレースログ | `analyze` / `replay` |
 | `sample.asc` | Vector ASC 形式のトレースログ | `analyze` / `replay` |
 | `uds_requests.csv` | UDS リクエストの一覧 | `diag batch` |
+| `dids.yaml` | 読み出した値を換算する DID 定義ファイル | `diag --did-file` |
 
 ---
 

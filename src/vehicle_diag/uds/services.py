@@ -65,9 +65,10 @@ class SessionResult(ServiceResult):
 @dataclass(frozen=True)
 class ReadDataResult(ServiceResult):
     data: bytes = b""
+    text: str = ""  # 文字列や換算した値。DiagnosticService が入れる
 
     def _detail(self) -> str:
-        return f"Data={self.data.hex(' ').upper()}"
+        return f"Data={self.data.hex(' ').upper()}  {self.text}".rstrip()
 
 
 @dataclass(frozen=True)

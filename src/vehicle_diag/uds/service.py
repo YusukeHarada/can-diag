@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 from vehicle_diag.transport import Transport
 from vehicle_diag.uds import services as s
 from vehicle_diag.uds.definitions import NEGATIVE_RESPONSE_SID, RESPONSE_BIT, is_response_pending
+from vehicle_diag.uds.did import DidTable, describe_data
 from vehicle_diag.uds.log import UdsLogger
 
 DEFAULT_TIMEOUT = 2.0
@@ -29,6 +31,7 @@ class DiagnosticService:
         timeout:         最初の応答を待つ時間 [s]
         pending_timeout: NRC 0x78 (応答保留) を受けた後、次の応答を待つ時間 [s]。
                          0x78 を受けるたびに計り直す
+        did_table:       DID の値の換算方法
     """
 
     def __init__(
@@ -38,11 +41,13 @@ class DiagnosticService:
         logger: UdsLogger | None = None,
         timeout: float = DEFAULT_TIMEOUT,
         pending_timeout: float = DEFAULT_PENDING_TIMEOUT,
+        did_table: DidTable | None = None,
     ) -> None:
         self._transport = transport
         self._logger = logger
         self._timeout = timeout
         self._pending_timeout = pending_timeout
+        self._did_table = did_table or {}
 
     def request(self, payload: bytes) -> s.ServiceResult:
         """任意のリクエストを送る。
@@ -50,6 +55,8 @@ class DiagnosticService:
         応答抑制を指定した要求でも否定応答は返るため、少しだけ待つ。
         何も返らなければ、raw が空の成功とする。
         """
+        if payload[0] == 0x22 and len(payload) == 3:  # DID が 1 つなら、値を換算できる
+            return self.read_data(int.from_bytes(payload[1:], "big"))
         if not s.is_response_suppressed(payload):
             return s.parse_simple(self._exchange(payload))
         try:
@@ -77,7 +84,10 @@ class DiagnosticService:
         return s.parse_simple(self._exchange(request), b"\x00")
 
     def read_data(self, did: int) -> s.ReadDataResult:
-        return s.parse_read_data(self._exchange(s.read_data_request(did)), did)
+        result = s.parse_read_data(self._exchange(s.read_data_request(did)), did)
+        if not result.success:
+            return result
+        return replace(result, text=describe_data(did, result.data, self._did_table))
 
     def write_data(self, did: int, data: bytes) -> s.ServiceResult:
         raw = self._exchange(s.write_data_request(did, data))
