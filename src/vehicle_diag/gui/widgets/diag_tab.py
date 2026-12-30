@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -35,6 +36,7 @@ from vehicle_diag.transport.doip import (
     DEFAULT_TARGET_ADDRESS,
     DoIPTransport,
 )
+from vehicle_diag.uds.did import load_did_file
 from vehicle_diag.uds.log import UdsLogger
 from vehicle_diag.uds.service import DEFAULT_TIMEOUT, DiagnosticService
 from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
@@ -98,6 +100,7 @@ class DiagTab(QWidget):
             "diag/target": self._target,
             "diag/timeout": self._timeout,
             "diag/log_path": self._log_path,
+            "diag/did_file": self._did_file,
             "diag/read_did": self._read_did,
         }
 
@@ -149,6 +152,16 @@ class DiagTab(QWidget):
         self._log_path = QLineEdit()
         self._log_path.setPlaceholderText("空欄なら記録しない（JSON Lines 形式で追記）")
         form.addRow("ログファイル:", self._log_path)
+        self._did_file = QLineEdit()
+        self._did_file.setPlaceholderText(
+            "空欄可。指定すると、読み出した値を換算して表示する (YAML)"
+        )
+        did_row = QHBoxLayout()
+        did_row.addWidget(self._did_file)
+        browse_btn = QPushButton("参照...")
+        browse_btn.clicked.connect(self._browse_did_file)
+        did_row.addWidget(browse_btn)
+        form.addRow("DID 定義ファイル:", did_row)
         outer.addWidget(self._settings)
 
         buttons = QHBoxLayout()
@@ -165,6 +178,13 @@ class DiagTab(QWidget):
         buttons.addWidget(self._status)
         outer.addLayout(buttons)
         return box
+
+    def _browse_did_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "DID 定義ファイルを選択", filter="YAML (*.yaml *.yml);;All Files (*)"
+        )
+        if path:
+            self._did_file.setText(path)
 
     @staticmethod
     def _field(row: QHBoxLayout, label: str, value: str) -> QLineEdit:
@@ -330,7 +350,9 @@ class DiagTab(QWidget):
     def _on_connect(self) -> None:
         try:
             transport = self._create_transport()
-        except ValueError as exc:
+            did_path = self._did_file.text().strip()
+            did_table = load_did_file(Path(did_path)) if did_path else {}
+        except (OSError, ValueError) as exc:
             self._log(f"[ERROR] {exc}")
             return
         log_path = self._log_path.text().strip()
@@ -350,7 +372,9 @@ class DiagTab(QWidget):
             assert logger is None or isinstance(logger, UdsLogger)
             self._logger = logger
             self._transport = transport
-            self._service = DiagnosticService(transport, logger=logger, timeout=timeout)
+            self._service = DiagnosticService(
+                transport, logger=logger, timeout=timeout, did_table=did_table
+            )
             self._log("[INFO] 接続しました")
             if isinstance(transport, CanTransport) and self._shared is None:
                 self._disconnect("CAN が停止したため切断しました")

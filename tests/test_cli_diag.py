@@ -38,6 +38,8 @@ def diag(port: int, *args: str) -> Result:
         ("read-dtc --mask 01", "件数=1"),
         ("read-dtc --subfn 0a", "DTC=0x012345  status=0x08"),
         ("rdbi F190", "Data=53 49 4D 56 49 4E"),
+        ("rdbi F190", '31  "SIMVIN00000000001"'),
+        ("--did-file examples/dids.yaml rdbi F405", "Data=5A  冷却水温=50 ℃"),
         ("wdbi F190 --data 4E4557", "[OK]"),
         ("routine 01 0201", "Status=-"),
         ("routine 03 0201 --option AA", "Status=00"),
@@ -143,3 +145,28 @@ def test_id_option_overrides_configured_target(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, args)
     assert result.exit_code == 1
     assert "no_such (channel=0) に接続できません" in result.output
+
+
+def test_did_file_from_config_is_relative_to_config(sim: DoIPSimulator, tmp_path: Path) -> None:
+    (tmp_path / "d.yaml").write_text(
+        "0xF40C: {name: Ne, type: uint16, scale: 0.25, unit: rpm}", encoding="utf-8"
+    )
+    config = tmp_path / "c.yaml"
+    config.write_text(
+        f"diag: {{ip: 127.0.0.1, port: {sim.port}, did_file: d.yaml}}", encoding="utf-8"
+    )
+    requests, output = tmp_path / "in.csv", tmp_path / "out.csv"
+    requests.write_text("service_id,did,payload_hex\n22,F40C,\n22,9999,\n", encoding="utf-8")
+    result = CliRunner().invoke(
+        main, ["diag", "--config", str(config), "batch", str(requests), "--output", str(output)]
+    )
+    assert "62 F4 0C 0C 80  Ne=800.00 rpm" in result.output
+    assert "Ne=800.00 rpm" in output.read_text(encoding="utf-8")
+
+
+def test_broken_did_file(tmp_path: Path) -> None:
+    config = tmp_path / "c.yaml"
+    config.write_text("diag: {ip: 127.0.0.1, did_file: none.yaml}", encoding="utf-8")
+    result = CliRunner().invoke(main, ["diag", "--config", str(config), "rdbi", "F190"])
+    assert result.exit_code == 1
+    assert "none.yaml" in result.output

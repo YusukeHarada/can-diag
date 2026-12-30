@@ -32,6 +32,7 @@ from vehicle_diag.transport.doip import (
     DoIPTransport,
 )
 from vehicle_diag.uds.batch import OUTPUT_FIELDS, BatchResult, read_requests, run_batch
+from vehicle_diag.uds.did import DidTable, load_did_file
 from vehicle_diag.uds.log import UdsLogger
 from vehicle_diag.uds.service import DEFAULT_TIMEOUT, DiagnosticService
 from vehicle_diag.uds.services import RESET_TYPES, ServiceResult
@@ -65,6 +66,7 @@ class _Connection:
     create_transport: Callable[[], Transport]
     timeout: float
     log_file: Path | None
+    did_table: DidTable
 
     @contextmanager
     def connect(self, label: str) -> Iterator[DiagnosticService]:
@@ -73,7 +75,9 @@ class _Connection:
         try:
             logger = UdsLogger(self.log_file) if self.log_file is not None else None
             with self.create_transport() as transport:
-                yield DiagnosticService(transport, logger=logger, timeout=self.timeout)
+                yield DiagnosticService(
+                    transport, logger=logger, timeout=self.timeout, did_table=self.did_table
+                )
         except (OSError, ValueError) as exc:
             click.echo(f"[ERROR] {label}: {explain(exc)}", err=True)
             sys.exit(EXIT_ERROR)
@@ -111,6 +115,8 @@ class _Connection:
               help=f"応答待ちタイムアウト [s]  [default: {DEFAULT_TIMEOUT}]")
 @click.option("--log-file", type=click.Path(dir_okay=False, path_type=Path), default=None,
               help="送受信ログの追記先 (JSON Lines)")
+@click.option("--did-file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              default=None, help="DID 定義ファイル (YAML)。読み出した値を換算して表示する")
 @click.pass_context
 def diag(
     ctx: click.Context,
@@ -123,6 +129,7 @@ def diag(
     bus_opts: BusOptions,
     timeout: float | None,
     log_file: Path | None,
+    did_file: Path | None,
 ) -> None:
     """ECU を診断する。--ip なら Ethernet (DoIP)、--id なら CAN で接続する。
 
@@ -146,6 +153,13 @@ def diag(
     if timeout is not None:
         target.timeout = timeout
 
+    if did_file is not None:
+        target.did_file = did_file
+    try:
+        did_table = load_did_file(target.did_file) if target.did_file is not None else {}
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
     def create_transport() -> Transport:
         if (target.ip is None) == (target.id is None):
             raise _BadValue("--ip (DoIP) と --id (CAN) のどちらか一方を指定してください")
@@ -164,7 +178,7 @@ def diag(
             target.response_id,
         )
 
-    ctx.obj = _Connection(create_transport, target.timeout, log_file)
+    ctx.obj = _Connection(create_transport, target.timeout, log_file, did_table)
 
 
 @diag.command()
@@ -322,7 +336,7 @@ def _result_csv(path: Path | None) -> Iterator[Callable[[BatchResult], None]]:
 
 def _echo_batch_result(result: BatchResult) -> None:
     detail = {
-        "positive": result.response.hex(" ").upper(),
+        "positive": f"{result.response.hex(' ').upper()}  {result.message}".rstrip(),
         "negative": f"NRC=0x{result.nrc or 0:02X} ({result.message})",
         "suppressed": "(応答抑制)",
         "error": result.message,

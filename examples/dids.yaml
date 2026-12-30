@@ -1,0 +1,31 @@
+# DID 定義ファイルのサンプル
+#
+# 読み出した値を「冷却水温=50 ℃」のように換算して表示します。
+# 使い方: vehicle-diag diag --ip 127.0.0.1 --did-file examples/dids.yaml rdbi F405
+#
+# 書き方:
+#   DID（0x を付けた 16 進数）: {name: 名前, type: 型, ...}
+#   1 つの DID に複数の項目がある場合は、先頭のバイトから順に「- 」で並べます。
+#
+#   type   : uint8 uint16 uint24 uint32（符号なし） int8 int16 int24 int32（符号あり）
+#            下位バイトが先に来る場合は uint16le のように le を付ける
+#            ascii（文字） hex（16 進数のまま）
+#   length : ascii / hex のバイト数。最後の項目なら省略可（残りすべて）
+#   scale / offset / unit : 表示する値 = 生の値 × scale + offset（単位 unit）
+#   values : 値の意味。ON / OFF / Yes / No は "ON" のように引用符で囲む
+
+0xF190: {name: VIN, type: ascii, length: 17}
+0xF18C: {name: ECU シリアル番号, type: ascii}
+0xF186:
+  name: セッション
+  type: uint8
+  values: {1: default, 2: programming, 3: extended}
+
+0xF405: {name: 冷却水温, type: uint8, offset: -40, unit: ℃}
+0xF40C: {name: エンジン回転数, type: uint16, scale: 0.25, unit: rpm}
+
+# 1 つの DID に複数の項目がある例（シミュレータにはない DID）
+0x0100:
+  - {name: 電圧, type: uint16, scale: 0.01, unit: V}
+  - {name: 電流, type: int16, scale: 0.1, unit: A}
+  - {name: リレー, type: uint8, values: {0: "OFF", 1: "ON"}}

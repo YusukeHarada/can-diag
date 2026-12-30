@@ -25,11 +25,13 @@ vehicle-diag analyze examples/sample.asc     # CAN ログ解析
 | `cli.py` | CAN 系コマンド（analyze / live / replay / send / gui） |
 | `cli_diag.py` | `diag` / `simulate` コマンド |
 | `hints.py` | エラーに添える「確認:」の文面。CLI と GUI で共用 |
+| `yaml_input.py` | YAML の読み込みと書き間違いの確認。設定ファイルと DID 定義ファイルで共用 |
 | `cli_common.py` | CAN を使うコマンドに共通のオプション |
 | `uds/definitions.py` | SID・NRC・サブファンクション・最小長の定義。**他のモジュールで重複定義しない** |
 | `uds/services.py` | サービスごとのリクエスト生成と応答の解釈 |
 | `uds/service.py` | `DiagnosticService`。送受信の手順（NRC 0x78 の待機、応答の対応付け） |
 | `uds/batch.py` | CSV 一括実行（読み込み、確認、実行） |
+| `uds/did.py` | DID の値の文字表示と換算（DID 定義ファイル） |
 | `uds/log.py` | 送受信ログ（JSON Lines） |
 | `transport/` | 通信方式の共通インターフェース `Transport` と DoIP / CAN の実装 |
 | `simulator.py` | 疑似 ECU（`SimulatedEcu`）と、それを DoIP / CAN で公開するクラス |

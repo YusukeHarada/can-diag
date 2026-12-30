@@ -88,10 +88,10 @@ vehicle-diag simulate
 vehicle-diag diag --ip 127.0.0.1 rdbi F190
 ```
 
-次のように表示されれば成功です。`Data=` の後が読み出した値（16 進数）です。
+次のように表示されれば成功です。`Data=` の後が読み出した値（16 進数）で、文字として読める場合は `" "` の中にも表示します。
 
 ```
-[OK]  ReadDataByIdentifier DID=0xF190  Data=53 49 4D 56 49 4E 30 30 30 30 30 30 30 30 30 30 31
+[OK]  ReadDataByIdentifier DID=0xF190  Data=53 49 4D 56 49 4E 30 30 30 30 30 30 30 30 30 30 31  "SIMVIN00000000001"
 ```
 
 シミュレータは Ctrl+C で止めます。
@@ -206,6 +206,23 @@ vehicle-diag diag --config ecu.yaml rdbi F190
 ```
 
 `--ip` や `--id` などのオプションを付けると、設定ファイルより優先されます。
+
+### 読み出した値を換算する
+
+DID ごとの換算方法を DID 定義ファイルに書くと、値を読める形で表示します。
+
+```yaml
+# dids.yaml
+0xF405: {name: 冷却水温, type: uint8, offset: -40, unit: ℃}
+0xF40C: {name: エンジン回転数, type: uint16, scale: 0.25, unit: rpm}
+```
+
+```
+$ vehicle-diag diag --ip 127.0.0.1 --did-file dids.yaml rdbi F405
+[OK]  ReadDataByIdentifier DID=0xF405  Data=5A  冷却水温=50 ℃
+```
+
+毎回使う場合は、設定ファイルの `diag:` に `did_file: dids.yaml` と書きます（設定ファイルのある場所からの相対パス）。`diag batch` と、GUI の診断タブでも使えます。複数の項目を含む DID や、値の意味（0 = 停止 など）の書き方は [examples/dids.yaml](examples/dids.yaml) を見てください。ビット単位の項目には対応していません。
 
 CAN ID や論理アドレスなど、事前に調べる項目は [UDS 通信仕様 記入シート](docs/uds-spec-sheet.md)にまとめています。
 
@@ -639,7 +656,8 @@ vehicle-diag diag --id <CAN ID> [OPTIONS] <サブコマンド> [引数]
 | `--response-id HEX` | 自動 | [CAN] 応答の CAN ID。下表の形式以外では必須 |
 | `--interface` / `--channel` / `--bitrate` | `virtual` / `0` / `500000` | [CAN] 接続する CAN バス |
 | `--app-name TEXT` / `--serial INTEGER` | — | [CAN] [Vector の機器](#vector-の機器を使う場合)の選択 |
-| `--config PATH` | — | [CAN] 設定ファイル（YAML）。接続先の指定に使う |
+| `--config PATH` | — | 設定ファイル（YAML）。接続先の指定に使う |
+| `--did-file PATH` | — | [DID 定義ファイル](#読み出した値を換算する)（YAML） |
 | `--timeout FLOAT` | `2.0` | 応答待ちタイムアウト [s] |
 | `--log-file PATH` | — | 送受信ログの追記先（JSON Lines） |
 
@@ -742,7 +760,7 @@ service_id,did,payload_hex
 | `--dry-run` | 確認だけ行う |
 | `--skip-check` | 規格にない SID や値も送る（ECU の異常系を試す場合） |
 
-**出力 CSV:** `line`（入力の行番号）、`request_hex`、`status`、`response_hex`、`nrc`、`message`
+**出力 CSV:** `line`（入力の行番号）、`request_hex`、`status`、`response_hex`、`nrc`、`message`（否定応答・エラーの内容、または読み出した値の文字表示・換算結果）
 
 | `status` | 意味 |
 |----------|------|
@@ -809,6 +827,7 @@ diag:
   target_address: 0x1000
   # id: 0x7E0          # CAN の場合。response_id は多くの場合省略可
   timeout: 2.0         # 応答を待つ時間 [秒]
+  # did_file: dids.yaml  # DID 定義ファイル（この設定ファイルからの相対パス）
 
 # デコード設定（live / send uds で使用）
 decode:

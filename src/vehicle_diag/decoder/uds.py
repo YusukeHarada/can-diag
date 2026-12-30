@@ -13,6 +13,7 @@ from vehicle_diag.uds.definitions import (
     is_request_sid,
     request_sid_of,
 )
+from vehicle_diag.uds.did import printable_text
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,8 @@ class UdsDecoded:
         if self.payload:
             hex_str = " ".join(f"{b:02X}" for b in self.payload)
             parts.append(f"data={hex_str}")
+            if self.did is not None and (text := printable_text(self.payload)):
+                parts.append(text)
         return "  ".join(parts)
 
 

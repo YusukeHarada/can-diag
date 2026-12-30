@@ -50,6 +50,8 @@ class SimulatedEcu:
         self.dids: dict[int, bytes] = {
             _DID_VIN: b"SIMVIN00000000001",
             0xF18C: b"SN-ECU-0042",
+            0xF405: b"\x5a",      # 冷却水温 50 ℃（OBD と同じ換算）
+            0xF40C: b"\x0c\x80",  # エンジン回転数 800 rpm
             _DID_ACTIVE_SESSION: b"\x01",
         }
         self.dtcs: list[tuple[int, int]] = [(0x012345, 0x08), (0x00ABCD, 0x09)]
