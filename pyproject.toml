@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "vehicle-diag"
 version = "0.1.0"
-description = "CAN bus log analyzer and diagnostic tool with UDS/J1939 decoding"
+description = "Vehicle diagnostic tool: CAN log analysis, J1939 and UDS over CAN / DoIP"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Yusuke Harada", email = "peugeot106.36@gmail.com" }]
-keywords = ["CAN", "J1939", "UDS", "ISO-TP", "automotive", "diagnostic"]
+keywords = ["CAN", "J1939", "UDS", "ISO-TP", "DoIP", "automotive", "diagnostic"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -23,6 +23,8 @@ classifiers = [
 dependencies = [
     "python-can>=4.3",
     "click>=8.1",
+    "doipclient>=1.1",
+    "udsoncan>=1.21",
     "jinja2>=3.1",
     "matplotlib>=3.7",
     "pyyaml>=6.0",
@@ -68,7 +70,7 @@ files = ["src", "tests"]
 exclude = ["src/vehicle_diag/gui/"]
 
 [[tool.mypy.overrides]]
-module = ["numpy.*", "matplotlib.*"]
+module = ["numpy.*", "matplotlib.*", "doipclient.*", "udsoncan.*"]
 follow_imports = "skip"
 
 [tool.ruff]

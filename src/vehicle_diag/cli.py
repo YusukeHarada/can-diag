@@ -12,6 +12,7 @@ import click
 from vehicle_diag import __version__
 from vehicle_diag.addressing import response_filter
 from vehicle_diag.bus import open_bus
+from vehicle_diag.cli_diag import diag, simulate
 from vehicle_diag.config import VehicleDiagConfig, load_config
 from vehicle_diag.filter import FrameFilter
 from vehicle_diag.live import can_msg_to_frame, receive_loop
@@ -30,7 +31,11 @@ from vehicle_diag.trace import TraceRow, build_payload_row, build_trace_rows
 @click.group()
 @click.version_option(__version__)
 def main() -> None:
-    """CAN bus log analyzer with UDS/J1939 decoding."""
+    """車載通信の解析・診断ツール (CAN / J1939 / UDS / DoIP)。"""
+
+
+main.add_command(diag)
+main.add_command(simulate)
 
 
 # ---------------------------------------------------------------------------
@@ -602,13 +607,13 @@ def _print_stats(result: AnalysisResult) -> None:
 
 @main.command()
 def gui() -> None:  # pragma: no cover
-    """PySide6 GUI を起動する。pip install "vehicle-diag[gui]" が必要。"""
+    """PySide6 GUI を起動する。リポジトリ内で pip install ".[gui]" が必要。"""
     try:
         from vehicle_diag.gui.app import run_gui
     except ImportError:
         click.echo(
             'エラー: GUI には PySide6 が必要です。'
-            '  pip install "vehicle-diag[gui]" を実行してください。',
+            '  リポジトリ内で pip install ".[gui]" を実行してください。',
             err=True,
         )
         sys.exit(1)
