@@ -1,4 +1,4 @@
-"""diag / simulate コマンド: DoIP での ECU 診断とシミュレータ。"""
+"""diag / simulate コマンド: DoIP / CAN での ECU 診断とシミュレータ。"""
 
 from __future__ import annotations
 
@@ -8,9 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
+import can
 import click
 
-from vehicle_diag.simulator import DoIPSimulator
+from vehicle_diag.bus import open_bus
+from vehicle_diag.cli_common import bus_options, resolve_bus_config
+from vehicle_diag.simulator import CanSimulator, DoIPSimulator
+from vehicle_diag.transport import Transport
+from vehicle_diag.transport.can import CanTransport
 from vehicle_diag.transport.doip import (
     DEFAULT_PORT,
     DEFAULT_SOURCE_ADDRESS,
@@ -49,21 +54,16 @@ def hex_bytes(value: str) -> bytes:
 
 @dataclass
 class _Connection:
-    ip: str | None
-    port: int
-    source: int
-    target: int
+    create_transport: Callable[[], Transport]
     timeout: float
     log_file: Path | None
 
     def run(self, label: str, call: Callable[[DiagnosticService], R]) -> R:
         """接続して call を実行する。否定応答とエラーはここで表示して終了する。"""
-        if self.ip is None:
-            raise _BadValue("--ip を指定してください (例: diag --ip 127.0.0.1 rdbi F190)")
         logger: UdsLogger | None = None
         try:
             logger = UdsLogger(self.log_file) if self.log_file is not None else None
-            with DoIPTransport(self.ip, self.port, self.source, self.target) as transport:
+            with self.create_transport() as transport:
                 result = call(DiagnosticService(transport, logger=logger, timeout=self.timeout))
         except (OSError, ValueError) as exc:
             click.echo(f"[ERROR] {label}: {exc}", err=True)
@@ -78,16 +78,21 @@ class _Connection:
 
 
 @click.group()
-@click.option("--ip", default=None, help="ECU の IP アドレス（必須）")
-@click.option("--port", type=int, default=DEFAULT_PORT, show_default=True, help="DoIP ポート")
+@click.option("--ip", default=None, help="[DoIP] ECU の IP アドレス")
+@click.option("--port", type=int, default=DEFAULT_PORT, show_default=True, help="[DoIP] ポート")
 @click.option(
     "--source-address", type=hex_int, default=f"{DEFAULT_SOURCE_ADDRESS:04X}", show_default=True,
-    help="テスターの論理アドレス (hex)",
+    help="[DoIP] テスターの論理アドレス (hex)",
 )
 @click.option(
     "--target-address", type=hex_int, default=f"{DEFAULT_TARGET_ADDRESS:04X}", show_default=True,
-    help="ECU の論理アドレス (hex)",
+    help="[DoIP] ECU の論理アドレス (hex)",
 )
+@click.option("--id", "request_id", type=hex_int, default=None,
+              help="[CAN] リクエストの CAN ID (hex)。7FF 以下なら 11-bit で送信")
+@click.option("--response-id", type=hex_int, default=None,
+              help="[CAN] 応答の CAN ID (hex)。--id が 18DA/18DB 形式か 7E0〜7E7 / 7DF なら省略可")
+@bus_options
 @click.option("--timeout", type=float, default=DEFAULT_TIMEOUT, show_default=True,
               help="応答待ちタイムアウト [s]")
 @click.option("--log-file", type=click.Path(dir_okay=False, path_type=Path), default=None,
@@ -99,11 +104,32 @@ def diag(
     port: int,
     source_address: int,
     target_address: int,
+    request_id: int | None,
+    response_id: int | None,
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
     timeout: float,
     log_file: Path | None,
 ) -> None:
-    """Ethernet (DoIP) で ECU を診断する。"""
-    ctx.obj = _Connection(ip, port, source_address, target_address, timeout, log_file)
+    """ECU を診断する。--ip なら Ethernet (DoIP)、--id なら CAN で接続する。
+
+    \b
+    例: diag --ip 192.168.0.10 rdbi F190
+        diag --interface pcan --channel PCAN_USBBUS1 --id 18DADAF9 rdbi F190
+    """
+
+    def create_transport() -> Transport:
+        if (ip is None) == (request_id is None):
+            raise _BadValue("--ip (DoIP) と --id (CAN) のどちらか一方を指定してください")
+        if ip is not None:
+            return DoIPTransport(ip, port, source_address, target_address)
+        assert request_id is not None
+        bus = resolve_bus_config(config_path, interface, channel, bitrate).bus
+        return CanTransport(bus, request_id, response_id)
+
+    ctx.obj = _Connection(create_transport, timeout, log_file)
 
 
 @diag.command()
@@ -198,19 +224,44 @@ def tester_present(conn: _Connection, suppress: bool) -> None:
 
 
 @click.command()
-@click.option("--host", default="127.0.0.1", show_default=True, help="待ち受けアドレス")
-@click.option("--port", type=int, default=DEFAULT_PORT, show_default=True, help="待ち受けポート")
+@click.option("--host", default="127.0.0.1", show_default=True, help="[DoIP] 待ち受けアドレス")
+@click.option("--port", type=int, default=DEFAULT_PORT, show_default=True,
+              help="[DoIP] 待ち受けポート")
+@click.option("--id", "request_id", type=hex_int, default=None,
+              help="[CAN] リクエストの CAN ID (hex)。指定すると CAN で動作する")
+@click.option("--response-id", type=hex_int, default=None,
+              help="[CAN] 応答の CAN ID (hex)。--id が 18DA 形式か 7E0〜7E7 なら省略可")
+@bus_options
 @click.option("--pending", type=click.IntRange(min=0), default=0, show_default=True,
               help="応答の前に NRC 0x78 (応答保留) を返す回数")
-def simulate(host: str, port: int, pending: int) -> None:
-    """DoIP の ECU シミュレータを起動する（実 ECU なしでの確認用）。"""
+def simulate(
+    host: str,
+    port: int,
+    request_id: int | None,
+    response_id: int | None,
+    config_path: Path | None,
+    interface: str | None,
+    channel: str | None,
+    bitrate: int | None,
+    pending: int,
+) -> None:
+    """ECU シミュレータを起動する（実 ECU なしでの確認用）。既定は DoIP、--id 指定時は CAN。"""
     try:
-        simulator = DoIPSimulator(host, port, pending=pending, on_log=click.echo)
-    except OSError as exc:
-        click.echo(f"[ERROR] 起動できません: {exc}", err=True)
-        sys.exit(EXIT_ERROR)
-    click.echo(f"ECU シミュレータ: {host}:{simulator.port}  (Ctrl+C で停止)")
-    try:
-        simulator.serve_forever()
+        if request_id is None:
+            doip = DoIPSimulator(host, port, pending=pending, on_log=click.echo)
+            click.echo(f"ECU シミュレータ: {host}:{doip.port}  (Ctrl+C で停止)")
+            doip.serve_forever()
+            return
+        bus_cfg = resolve_bus_config(config_path, interface, channel, bitrate).bus
+        with open_bus(bus_cfg.interface, bus_cfg.channel, bus_cfg.bitrate) as bus:
+            sim = CanSimulator(bus, request_id, response_id, pending=pending, on_log=click.echo)
+            click.echo(
+                f"ECU シミュレータ: {bus_cfg.interface} {bus_cfg.channel}  "
+                f"要求=0x{request_id:X} 応答=0x{sim.response_id:X}  (Ctrl+C で停止)"
+            )
+            sim.serve_forever()
     except KeyboardInterrupt:
         click.echo("停止しました")
+    except (OSError, ValueError, ImportError, can.CanError) as exc:
+        click.echo(f"[ERROR] シミュレータを実行できません: {exc}", err=True)
+        sys.exit(EXIT_ERROR)

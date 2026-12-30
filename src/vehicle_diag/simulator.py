@@ -1,4 +1,4 @@
-"""ローカル確認用の ECU シミュレータ (DoIP over TCP)。実 ECU の代わりには使えない。"""
+"""ローカル確認用の ECU シミュレータ (DoIP / CAN)。実 ECU の代わりには使えない。"""
 
 from __future__ import annotations
 
@@ -7,6 +7,10 @@ import struct
 import threading
 from collections.abc import Callable
 
+import can
+
+from vehicle_diag.addressing import is_extended_id, response_filter
+from vehicle_diag.sender import recv_isotp_response, send_isotp
 from vehicle_diag.transport.doip import DEFAULT_PORT, DEFAULT_TARGET_ADDRESS
 
 _VERSION = 0x02
@@ -18,6 +22,7 @@ _DIAG_NACK = 0x8003
 _ROUTING_SUCCESS = 0x10
 _NACK_UNKNOWN_TARGET = 0x03
 
+_PRIORITY_MASK = 0x1C000000
 _SUPPRESS_BIT = 0x80
 _SESSIONS = frozenset({0x01, 0x02, 0x03})
 _RESETS = frozenset({0x01, 0x02, 0x03})
@@ -76,6 +81,13 @@ class SimulatedEcu:
         except _Negative as exc:
             return bytes([0x7F, sid, exc.nrc])
         return None if suppress else bytes([sid + 0x40]) + data
+
+    def respond(self, request: bytes, pending: int = 0) -> list[bytes]:
+        """送信すべき応答をすべて返す。pending 回の応答保留 (NRC 0x78) を先頭に付ける。"""
+        response = self.handle(request)
+        if response is None:
+            return []
+        return [bytes([0x7F, request[0], _NRC_PENDING])] * pending + [response]
 
     def _session(self, body: bytes) -> bytes:
         if body[0] not in _SESSIONS:
@@ -200,15 +212,68 @@ class DoIPSimulator:
                 return
             self._send(conn, _DIAG_ACK, addresses + b"\x00")
             self._log(f"RX {request.hex(' ').upper()}")
-            response = self.ecu.handle(request)
-            if response is None:
+            responses = self.ecu.respond(request, self._pending)
+            if not responses:
                 self._log("TX (応答抑制)")
-                return
-            pending = [bytes([0x7F, request[0], _NRC_PENDING])] * self._pending
-            for payload in [*pending, response]:
+            for payload in responses:
                 self._send(conn, _DIAG_MESSAGE, addresses + payload)
                 self._log(f"TX {payload.hex(' ').upper()}")
 
     @staticmethod
     def _send(conn: socket.socket, kind: int, body: bytes) -> None:
         conn.sendall(struct.pack(">BBHI", _VERSION, ~_VERSION & 0xFF, kind, len(body)) + body)
+
+
+class CanSimulator:
+    """SimulatedEcu を CAN (ISO-TP) で公開する。bus の後始末は呼び出し側が行う。"""
+
+    def __init__(
+        self,
+        bus: can.BusABC,
+        request_id: int,
+        response_id: int | None = None,
+        *,
+        pending: int = 0,
+        on_log: Callable[[str], None] = lambda _line: None,
+    ) -> None:
+        if response_id is None:
+            derived = response_filter(request_id)
+            if derived is None or derived.mask & 0xFF != 0xFF:  # 機能アドレスは応答元が不定
+                raise ValueError("応答の CAN ID を決定できません。--response-id で指定してください")
+            response_id = derived.can_id | (request_id & _PRIORITY_MASK)
+        self.ecu = SimulatedEcu()
+        self.response_id = response_id
+        self._request_id = request_id
+        self._bus = bus
+        self._pending = pending
+        self._log = on_log
+        self._stop = threading.Event()
+
+    def serve_forever(self) -> None:
+        """stop() が呼ばれるまでリクエストに応答する。"""
+        extended = is_extended_id(self._request_id)
+        while not self._stop.is_set():
+            msg = recv_isotp_response(
+                self._bus, self.response_id, timeout=0.2,
+                response_id=self._request_id, is_extended=extended,
+            )
+            if msg is None or not msg.data:
+                continue
+            request = bytes(msg.data)
+            self._log(f"RX {request.hex(' ').upper()}")
+            responses = self.ecu.respond(request, self._pending)
+            if not responses:
+                self._log("TX (応答抑制)")
+            for payload in responses:
+                try:
+                    send_isotp(
+                        self._bus, self.response_id, payload,
+                        response_id=self._request_id, is_extended=extended,
+                    )
+                except (TimeoutError, ValueError) as exc:  # 相手が途中で受信をやめた
+                    self._log(f"送信を中断: {exc}")
+                    break
+                self._log(f"TX {payload.hex(' ').upper()}")
+
+    def stop(self) -> None:
+        self._stop.set()

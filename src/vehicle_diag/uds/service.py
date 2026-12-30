@@ -6,10 +6,9 @@ import time
 
 from vehicle_diag.transport import Transport
 from vehicle_diag.uds import services as s
-from vehicle_diag.uds.definitions import NEGATIVE_RESPONSE_SID, RESPONSE_BIT
+from vehicle_diag.uds.definitions import NEGATIVE_RESPONSE_SID, RESPONSE_BIT, is_response_pending
 from vehicle_diag.uds.log import UdsLogger
 
-_RESPONSE_PENDING = 0x78
 DEFAULT_TIMEOUT = 2.0
 DEFAULT_PENDING_TIMEOUT = 5.0  # ISO 14229-2 の P2*Client 既定値
 
@@ -87,7 +86,7 @@ class DiagnosticService:
             if raw[:1] == bytes([sid | RESPONSE_BIT]):
                 return raw
             if raw[:2] == bytes([NEGATIVE_RESPONSE_SID, sid]):
-                if raw[2:3] != bytes([_RESPONSE_PENDING]):
+                if not is_response_pending(raw):
                     return raw
                 deadline = time.monotonic() + self._pending_timeout
         raise TimeoutError(f"SID 0x{sid:02X} の応答がタイムアウトしました")

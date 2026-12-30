@@ -597,7 +597,7 @@ def test_send_uds_response_id_option() -> None:
     import can as can_module
     mock_bus = _make_mock_send_bus()
     mock_bus.recv.return_value = can_module.Message(
-        arbitration_id=0x222, data=bytes.fromhex("025003")
+        arbitration_id=0x222, data=bytes.fromhex("025003"), is_extended_id=False
     )
     base = ["send", "uds", "--id", "100"]
     with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
