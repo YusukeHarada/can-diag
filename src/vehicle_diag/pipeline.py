@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from vehicle_diag.decoder import j1939 as j1939_dec
@@ -21,13 +22,14 @@ def run(
     *,
     enable_uds: bool = True,
     enable_j1939: bool = True,
+    on_warning: Callable[[str], None] = lambda _message: None,
 ) -> tuple[AnalysisResult, list[IsoTpMessage], list[CanFrame]]:
     """Run the full analysis pipeline.
 
     Returns (stats, iso_tp_messages, frames).
     frames is the filtered list of raw CAN frames used for trace display.
     """
-    frames: list[CanFrame] = list(load(path))
+    frames: list[CanFrame] = list(load(path, on_warning))
     if filt is not None:
         frames = list(filter_frames(iter(frames), filt))
 

@@ -1,11 +1,13 @@
 """Tests for CLI commands."""
 
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
 from vehicle_diag.cli import main
+from vehicle_diag.model import CanFrame
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -571,7 +573,7 @@ def test_send_uds_with_response() -> None:
             ["send", "uds", "--interface", "virtual",
              "--id", "18DADAF9", "22", "F1", "90"],
         )
-    assert result.exit_code == 0
+    assert result.exit_code == 2
     assert "18DADAF9" in result.output
     assert "18DAF9DA" in result.output
     assert "requestOutOfRange" in result.output
@@ -620,8 +622,78 @@ def test_send_uds_timeout() -> None:
              "--id", "18DADAF9", "22", "F1", "90",
              "--timeout", "0.1"],
         )
-    assert result.exit_code == 0
+    assert result.exit_code == 1
     assert "タイムアウト" in result.output
+
+
+def test_send_uds_suppressed_response_is_success() -> None:
+    """[send uds] 応答抑制を指定した場合は、応答がなくても成功とすること。"""
+    mock_bus = _make_mock_send_bus()
+    mock_bus.recv.return_value = None
+    args = ["send", "uds", "--id", "7E0", "--timeout", "0.1", "3E", "80"]
+    with patch("vehicle_diag.cli.open_bus", return_value=mock_bus):
+        result = CliRunner().invoke(main, args)
+    assert result.exit_code == 0
+    assert "(応答抑制)" in result.output
+
+
+def test_virtual_bus_notice() -> None:
+    """--interface を省略して仮想バスになる場合だけ、注意を表示すること。"""
+    with patch("vehicle_diag.cli.open_bus", return_value=_make_mock_send_bus()):
+        base = ["send", "raw", "--id", "123", "01"]
+        omitted = CliRunner().invoke(main, base)
+        given = CliRunner().invoke(main, [*base, "--interface", "virtual"])
+    assert "仮想バス" in omitted.output
+    assert "仮想バス" not in given.output
+
+
+def test_config_error_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "bad.yaml"
+    path.write_text("bitrat: 250000\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["live", "--config", str(path)])
+    assert result.exit_code == 1
+    assert "知らない項目です: bitrat" in result.output
+
+
+def test_config_interface_needs_no_notice(tmp_path: Path) -> None:
+    """設定ファイルで実際のインターフェースを選んだ場合は、仮想バスの注意を出さないこと。"""
+    path = tmp_path / "c.yaml"
+    path.write_text("interface: pcan\nchannel: PCAN_USBBUS1\n", encoding="utf-8")
+    with patch("vehicle_diag.cli.open_bus", return_value=_make_mock_send_bus()) as open_bus:
+        result = CliRunner().invoke(main, ["send", "raw", "--config", str(path), "--id", "1", "01"])
+    open_bus.assert_called_once_with("pcan", "PCAN_USBBUS1", 500000)
+    assert "仮想バス" not in result.output
+
+
+def test_analyze_warns_about_skipped_lines(tmp_path: Path) -> None:
+    path = tmp_path / "t.log"
+    path.write_text("(1.0) can0 123#01\n(1.1) can0 123##101\n", encoding="utf-8")
+    result = CliRunner().invoke(main, ["analyze", str(path)])
+    assert result.exit_code == 0
+    assert "読めない行を 1 行飛ばしました（最初は 2 行目" in result.output
+
+
+def test_live_decodes_multi_frame_message_and_filters_pgn(tmp_path: Path) -> None:
+    """[live] 複数フレームの UDS を解読し、設定ファイルの PGN フィルタが効くこと。"""
+    config = tmp_path / "c.yaml"
+    config.write_text("filters:\n  pgns: [DA00]\n", encoding="utf-8")
+    frames = [
+        CanFrame(1.0, 0x18DAF9DA, bytes.fromhex("100A62F190414243")),
+        CanFrame(1.1, 0x18FECA00, b"\xff"),
+        CanFrame(1.2, 0x18DAF9DA, bytes.fromhex("2144454647000000")),
+    ]
+
+    def receive(_bus: object, on_frame: Callable[[CanFrame], None], _stop: object) -> None:
+        for frame in frames:
+            on_frame(frame)
+
+    with (
+        patch("vehicle_diag.cli.open_bus", return_value=_make_mock_send_bus()),
+        patch("vehicle_diag.cli.receive_loop", receive),
+    ):
+        result = CliRunner().invoke(main, ["live", "--config", str(config)])
+    assert "DID=0xF190  data=41 42 43 44 45 46 47" in result.output
+    assert "18FECA00" not in result.output
 
 
 def test_send_uds_exception_exits_with_error() -> None:

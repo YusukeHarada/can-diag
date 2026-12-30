@@ -26,7 +26,7 @@ from vehicle_diag.trace import build_trace_rows
 
 
 class _AnalyzeWorker(QThread):
-    finished = Signal(object, object, object)  # result, messages, frames
+    finished = Signal(object, object, object)  # result, frames, warnings
     error = Signal(str)
 
     def __init__(self, path: Path, uds: bool, j1939: bool) -> None:
@@ -37,11 +37,13 @@ class _AnalyzeWorker(QThread):
 
     def run(self) -> None:
         try:
-            result, messages, frames = run(
+            warnings: list[str] = []
+            result, _messages, frames = run(
                 self._path, filt=None,
                 enable_uds=self._uds, enable_j1939=self._j1939,
+                on_warning=warnings.append,
             )
-            self.finished.emit(result, messages, frames)
+            self.finished.emit(result, frames, warnings)
         except Exception as exc:
             self.error.emit(str(exc))
 
@@ -130,7 +132,7 @@ class AnalyzeTab(QWidget):
         self._worker.error.connect(self._on_error)
         self._worker.start()
 
-    def _on_finished(self, result: object, messages: object, frames: object) -> None:
+    def _on_finished(self, result: object, frames: object, warnings: list[str]) -> None:
         from vehicle_diag.stats import AnalysisResult
         assert isinstance(result, AnalysisResult)
 
@@ -142,6 +144,8 @@ class AnalyzeTab(QWidget):
             f"エラーフレーム: {result.error_frames}  |  "
             f"バスロード平均: {avg_load:.1f}%"
         )
+        for warning in warnings:
+            self._stats_text.append(f"警告: {warning}")
 
         rows = build_trace_rows(frames, enable_uds=True, enable_j1939=True)  # type: ignore[arg-type]
         for row in rows:

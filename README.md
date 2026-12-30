@@ -126,7 +126,7 @@ vehicle-diag live --interface udp_multicast --channel 239.74.163.2
 vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.74.163.2
 ```
 
-> CAN のコマンドで `--interface` を省略すると `virtual`（仮想バス）になります。`virtual` は 1 つのプロセスの中でしか通信できないため、送っても他のターミナルや ECU には届きません。
+> CAN のコマンドで `--interface` を省略すると `virtual`（仮想バス）になります。`virtual` は 1 つのプロセスの中でしか通信できないため、送っても他のターミナルや ECU には届きません。省略したときは注意を表示します。
 
 ---
 
@@ -249,6 +249,8 @@ vehicle-diag analyze [OPTIONS] INPUT_FILE
 ```
 
 **対応フォーマット:** `.log`（candump）/ `.asc`（Vector ASC）/ `.blf`（BLF）/ `.csv`
+
+`.log` は、`candump -l` または `candump -L` で記録した形式です。CAN FD・リモートフレームなど読めない行は飛ばし、行数と最初の行を警告として表示します。
 
 | オプション | デフォルト | 説明 |
 |-----------|-----------|------|
@@ -458,6 +460,8 @@ vehicle-diag send uds --config vehicle-diag.yaml --id 18DADAF9 --timeout 5.0 22 
 ```
 
 ECU が NRC 0x78（応答保留）を返した場合は、それも表示したうえで最終応答を待ちます。
+
+終了コードは `diag` と同じです（`0` = 肯定応答、`1` = エラー・応答なし、`2` = 否定応答）。`3E 80` のように応答抑制を指定した場合は、応答がなくても `0` です。
 
 **UDS サービス ID 早見表:**
 
@@ -779,6 +783,8 @@ messages:
 # 設定ファイルの interface だけ pcan に上書き
 vehicle-diag live --config vehicle-diag.yaml --interface pcan --bitrate 250000
 ```
+
+項目名や値を書き間違えると、その場所を示して終了します。
 
 詳細なコメント付きサンプルは [`examples/vehicle-diag.yaml`](examples/vehicle-diag.yaml) を参照してください。
 

@@ -149,7 +149,10 @@ class MainWindow(QMainWindow):
     def _on_bus_connected(self, shared: SharedBus) -> None:
         self._send_tab.set_bus(shared)
         self._diag_tab.set_bus(shared)
-        self._status_label.setText(f"接続中: {self._connection_text}")
+        note = ""
+        if self._iface_combo.currentText().strip() == "virtual":
+            note = "  （仮想バス: 実際の CAN とは送受信しません）"
+        self._status_label.setText(f"接続中: {self._connection_text}{note}")
 
     @Slot()
     def _on_bus_stopped(self) -> None:
