@@ -15,6 +15,7 @@ import click
 
 from vehicle_diag.bus import open_bus
 from vehicle_diag.cli_common import (
+    BusOptions,
     bus_options,
     override_bus_config,
     read_config,
@@ -119,10 +120,7 @@ def diag(
     target_address: int | None,
     request_id: int | None,
     response_id: int | None,
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     timeout: float | None,
     log_file: Path | None,
 ) -> None:
@@ -133,7 +131,7 @@ def diag(
         diag --interface pcan --channel PCAN_USBBUS1 --id 18DADAF9 rdbi F190
         diag --config vehicle-diag.yaml rdbi F190  （接続先は設定ファイルの diag）
     """
-    cfg = read_config(config_path)
+    cfg = read_config(bus_opts.config_path)
     target = cfg.diag
     if ip is not None or request_id is not None:  # 接続方式の指定は、設定ファイルより優先する
         target.ip, target.id, target.response_id = ip, request_id, None
@@ -156,10 +154,14 @@ def diag(
                 target.ip, target.port, target.source_address, target.target_address
             )
         assert target.id is not None
-        override_bus_config(cfg, interface, channel, bitrate)
+        override_bus_config(cfg, bus_opts)
         bus = cfg.bus
         return CanTransport(
-            lambda: open_bus(bus.interface, bus.channel, bus.bitrate), target.id, target.response_id
+            lambda: open_bus(
+                bus.interface, bus.channel, bus.bitrate, **bus.vector_options()
+            ),
+            target.id,
+            target.response_id,
         )
 
     ctx.obj = _Connection(create_transport, target.timeout, log_file)
@@ -346,10 +348,7 @@ def simulate(
     port: int,
     request_id: int | None,
     response_id: int | None,
-    config_path: Path | None,
-    interface: str | None,
-    channel: str | None,
-    bitrate: int | None,
+    bus_opts: BusOptions,
     pending: int,
 ) -> None:
     """ECU シミュレータを起動する（実 ECU なしでの確認用）。既定は DoIP、--id 指定時は CAN。"""
@@ -359,8 +358,10 @@ def simulate(
             click.echo(f"ECU シミュレータ: {host}:{doip.port}  (Ctrl+C で停止)")
             doip.serve_forever()
             return
-        bus_cfg = resolve_bus_config(config_path, interface, channel, bitrate).bus
-        with open_bus(bus_cfg.interface, bus_cfg.channel, bus_cfg.bitrate) as bus:
+        bus_cfg = resolve_bus_config(bus_opts).bus
+        with open_bus(
+            bus_cfg.interface, bus_cfg.channel, bus_cfg.bitrate, **bus_cfg.vector_options()
+        ) as bus:
             sim = CanSimulator(bus, request_id, response_id, pending=pending, on_log=click.echo)
             click.echo(
                 f"ECU シミュレータ: {bus_cfg.interface} {bus_cfg.channel}  "

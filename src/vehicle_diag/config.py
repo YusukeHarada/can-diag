@@ -8,6 +8,7 @@ from typing import cast
 
 import yaml
 
+from vehicle_diag.bus import VectorOptions
 from vehicle_diag.transport.doip import (
     DEFAULT_PORT,
     DEFAULT_SOURCE_ADDRESS,
@@ -21,6 +22,17 @@ class BusConfig:
     interface: str = "virtual"
     channel: str | int = 0
     bitrate: int = 500000
+    app_name: str | None = None
+    serial: int | None = None
+
+    def vector_options(self) -> VectorOptions:
+        """指定された Vector 用の設定。open_bus にそのまま渡す。"""
+        options: VectorOptions = {}
+        if self.app_name is not None:
+            options["app_name"] = self.app_name
+        if self.serial is not None:
+            options["serial"] = self.serial
+        return options
 
 
 @dataclass
@@ -102,6 +114,7 @@ def load_config(path: Path) -> VehicleDiagConfig:
 def _parse(data: dict[str, object]) -> VehicleDiagConfig:
     _check_keys(data, "", {
         "interface", "channel", "bitrate", "decode", "filters", "messages", "diag",
+        "app_name", "serial",
     })
     bus = _parse_bus(data)
     decode = _parse_decode(_as_dict(data.get("decode"), "decode"))
@@ -139,7 +152,14 @@ def _parse_bus(data: dict[str, object]) -> BusConfig:
     channel_raw = data.get("channel", 0)
     channel: str | int = channel_raw if isinstance(channel_raw, (str, int)) else 0
     bitrate = _as_int(data.get("bitrate", 500000), "bitrate")
-    return BusConfig(interface=interface, channel=channel, bitrate=bitrate)
+    app_name, serial = data.get("app_name"), data.get("serial")
+    return BusConfig(
+        interface=interface,
+        channel=channel,
+        bitrate=bitrate,
+        app_name=str(app_name) if app_name is not None else None,
+        serial=_as_int(serial, "serial") if serial is not None else None,
+    )
 
 
 def _parse_decode(data: dict[str, object]) -> DecodeConfig:

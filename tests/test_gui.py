@@ -229,3 +229,23 @@ def test_inputs_are_restored(window: MainWindow, tmp_path: Path) -> None:
     assert (tab._ip.text(), tab._port.value(), tab._timeout.value()) == ("192.168.0.10", 13400, 3.5)
     assert tab._write_data_edit.text() == ""
     again.close()
+
+
+def test_vector_serial(window: MainWindow, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+
+    def fake_open(*_args: object, **vector: object) -> None:
+        calls.append(vector)
+        raise ConnectionError("no device")
+
+    monkeypatch.setattr("vehicle_diag.gui.worker.open_bus", fake_open)
+    assert not window._serial_edit.isVisible()
+    window._iface_combo.setCurrentText("vector")
+    wait_for(window._serial_edit.isVisible)
+    window._serial_edit.setText("abc")
+    window._start_btn.click()
+    assert "数字で" in window.dialogs[0]
+    window._serial_edit.setText("12345")
+    window._start_btn.click()
+    wait_for(window._start_btn.isEnabled)
+    assert calls == [{"serial": 12345}]

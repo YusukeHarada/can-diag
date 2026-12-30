@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from vehicle_diag import __version__
+from vehicle_diag.bus import VectorOptions
 from vehicle_diag.gui import remember
 from vehicle_diag.gui.widgets.analyze_tab import AnalyzeTab
 from vehicle_diag.gui.widgets.diag_tab import DiagTab
@@ -30,7 +31,7 @@ from vehicle_diag.gui.worker import BusWorker
 from vehicle_diag.model import CanFrame
 from vehicle_diag.shared_bus import SharedBus
 
-_INTERFACES = ["virtual", "pcan", "kvaser", "socketcan", "serial", "udp_multicast"]
+_INTERFACES = ["virtual", "pcan", "kvaser", "vector", "socketcan", "serial", "udp_multicast"]
 _BITRATES = [125_000, 250_000, 500_000, 1_000_000]
 
 
@@ -49,6 +50,7 @@ class MainWindow(QMainWindow):
             "can/interface": self._iface_combo,
             "can/channel": self._channel_edit,
             "can/bitrate": self._bitrate_spin,
+            "can/vector_serial": self._serial_edit,
             **self._send_tab.remembered_fields(),
             **self._diag_tab.remembered_fields(),
         }
@@ -85,6 +87,17 @@ class MainWindow(QMainWindow):
         tb.addWidget(self._bitrate_spin)
 
         tb.addSeparator()
+        self._serial_edit = QLineEdit()
+        self._serial_edit.setPlaceholderText("シリアル番号（空欄可）")
+        self._serial_edit.setToolTip(
+            "空欄の場合は、Vector Hardware Config で CANalyzer に割り当てた機器を使います"
+        )
+        self._serial_edit.setMaximumWidth(150)
+        serial_action = tb.addWidget(self._serial_edit)
+        serial_action.setVisible(False)
+        self._iface_combo.currentTextChanged.connect(
+            lambda text: serial_action.setVisible(text.strip() == "vector")
+        )
         self._start_btn = QPushButton("▶ 開始")
         self._start_btn.setStyleSheet("QPushButton { color: #00cc00; font-weight: bold; }")
         self._start_btn.clicked.connect(self._on_start)
@@ -134,7 +147,17 @@ class MainWindow(QMainWindow):
         bitrate = self._bitrate_spin.value()
 
         self._connection_text = f"{interface}  ch={channel_text}  {bitrate} bps"
-        self._worker = BusWorker(interface, channel, bitrate)
+        vector: VectorOptions = {}
+        serial_text = self._serial_edit.text().strip()
+        if interface == "vector" and serial_text:
+            try:
+                vector["serial"] = int(serial_text)
+            except ValueError:
+                QMessageBox.warning(
+                    self, "入力エラー", f"シリアル番号は数字で入力してください: {serial_text}"
+                )
+                return
+        self._worker = BusWorker(interface, channel, bitrate, **vector)
         self._worker.connected.connect(self._on_bus_connected)
         self._worker.frame_received.connect(self._on_frame_received)
         self._worker.error_occurred.connect(self._on_bus_error)
@@ -150,6 +173,7 @@ class MainWindow(QMainWindow):
         self._iface_combo.setEnabled(False)
         self._channel_edit.setEnabled(False)
         self._bitrate_spin.setEnabled(False)
+        self._serial_edit.setEnabled(False)
         self._status_label.setText(f"接続しています: {self._connection_text}")
 
     def _on_stop(self) -> None:
@@ -175,6 +199,7 @@ class MainWindow(QMainWindow):
         self._iface_combo.setEnabled(True)
         self._channel_edit.setEnabled(True)
         self._bitrate_spin.setEnabled(True)
+        self._serial_edit.setEnabled(True)
         self._status_label.setText("切断")
 
     @Slot(str)

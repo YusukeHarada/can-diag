@@ -21,7 +21,16 @@ _BY_TEXT = [
     (r"does not appear to be an IPv4", "IP アドレスを 192.168.0.10 のような数字で指定してください"),
     (r"Unknown interface type",
      "interface の名前を確認してください"
-     "（pcan / kvaser / socketcan / udp_multicast など）"),
+     "（pcan / kvaser / vector / socketcan / udp_multicast など）"),
+    (r"is not assigned to any interface",
+     "Vector Hardware Config で、アプリケーションのチャンネルに機器を割り当ててください。"
+     "シリアル番号（--serial）を指定すれば、割り当ては不要です"),
+    (r"with serial \d+|XL_ERR_HW_NOT_PRESENT",
+     "Vector の機器が見つかりません。USB の接続、シリアル番号、"
+     "channel（CAN 1 は 0、CAN 2 は 1）を確認してください"),
+    (r"Vector interface is only supported on Windows", "Vector の機器は Windows でだけ使えます"),
+    (r"Vector API has not been loaded",
+     "Vector のドライバと XL Driver Library をインストールしてください"),
     (r"msgpack", 'pip install ".[multicast]" を実行してください'),
     (r"library not found|canGetNumberOfChannels|not installed|Please install|Cannot import",
      _DRIVER),

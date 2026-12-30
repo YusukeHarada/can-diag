@@ -27,6 +27,7 @@
 #   virtual  ... HW 不要の仮想バス（開発・テスト用）
 #   pcan     ... PEAK PCAN-USB（要ドライバ + pip install ".[pcan]"）
 #   kvaser   ... Kvaser（要ドライバ + pip install ".[kvaser]"）
+#   vector   ... Vector VN1610 など（Windows のみ。要 XL Driver Library）
 interface: virtual
 
 # channel: インターフェースのチャンネル番号または名前
@@ -38,6 +39,12 @@ channel: 0
 # bitrate: CAN バスのビットレート [bps]
 #   一般的な値: 125000 / 250000 / 500000 / 1000000
 bitrate: 500000
+
+# Vector の機器だけで使う設定（どちらか一方。両方とも省略可）
+#   serial   : 機器のシリアル番号
+#   app_name : Vector Hardware Config のアプリケーション名（省略時は CANalyzer）
+# serial: 12345
+# app_name: CANalyzer
 
 
 # -----------------------------------------------------------------------------
