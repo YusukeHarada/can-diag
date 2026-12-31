@@ -6,16 +6,14 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from vehicle_diag.gui.widgets.trace_table import TraceTable
 from vehicle_diag.model import CanFrame, Direction
 from vehicle_diag.trace import TraceBuilder
 
@@ -23,7 +21,6 @@ _COLOR_RX = QColor("#1a3a1a")
 _COLOR_TX = QColor("#1a1a3a")
 _COLOR_ERR = QColor("#3a1a1a")
 
-_HEADERS = ["タイムスタンプ", "方向", "CAN-ID", "デコード"]
 _MAX_ROWS = 5000  # 高負荷時のメモリ増大を防ぐ上限
 
 
@@ -75,17 +72,7 @@ class TraceTab(QWidget):
         layout.addLayout(toolbar)
 
         # --- table ---
-        self._table = QTableWidget(0, len(_HEADERS))
-        self._table.setHorizontalHeaderLabels(_HEADERS)
-        hdr = self._table.horizontalHeader()
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._table.verticalHeader().setVisible(False)
-        self._table.setAlternatingRowColors(False)
+        self._table = TraceTable()
         layout.addWidget(self._table)
 
     def add_frame(self, frame: CanFrame) -> None:
@@ -97,16 +84,6 @@ class TraceTab(QWidget):
         while self._table.rowCount() >= _MAX_ROWS:
             self._table.removeRow(0)
 
-        row_idx = self._table.rowCount()
-        self._table.insertRow(row_idx)
-
-        items = [
-            QTableWidgetItem(f"{row.timestamp:.6f}"),
-            QTableWidgetItem(str(row.direction)),
-            QTableWidgetItem(f"{row.can_id:08X}"),
-            QTableWidgetItem(row.describe()),
-        ]
-
         if frame.is_error:
             bg = _COLOR_ERR
         elif frame.direction == Direction.RX:
@@ -114,12 +91,7 @@ class TraceTab(QWidget):
         else:
             bg = _COLOR_TX
 
-        for item in items:
-            item.setBackground(bg)
-            item.setForeground(QColor("white"))
-        for col, item in enumerate(items):
-            self._table.setItem(row_idx, col, item)
-
+        self._table.add_row(row, bg)
         self._count_label.setText(f"{self._table.rowCount()} フレーム")
 
         if self._auto_scroll:
