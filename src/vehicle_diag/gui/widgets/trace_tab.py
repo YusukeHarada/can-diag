@@ -28,7 +28,7 @@ class TraceTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._builder = TraceBuilder()
-        self._filter_id = ""
+        self._filter_id: int | None = None
         self._auto_scroll = True
         self._setup_ui()
 
@@ -41,10 +41,14 @@ class TraceTab(QWidget):
 
         toolbar.addWidget(QLabel("CAN-IDフィルタ:"))
         self._filter_edit = QLineEdit()
-        self._filter_edit.setPlaceholderText("例: 18DADAF9")
+        self._filter_edit.setPlaceholderText("例: 7E8")
         self._filter_edit.setMaximumWidth(140)
         self._filter_edit.textChanged.connect(self._on_filter_changed)
         toolbar.addWidget(self._filter_edit)
+        self._filter_warning = QLabel("16 進数で入力してください（絞り込みなし）")
+        self._filter_warning.setStyleSheet("color: #d32f2f")
+        self._filter_warning.hide()
+        toolbar.addWidget(self._filter_warning)
 
         self._uds_cb = QCheckBox("UDS")
         self._uds_cb.setChecked(True)
@@ -77,7 +81,7 @@ class TraceTab(QWidget):
 
     def add_frame(self, frame: CanFrame) -> None:
         row = self._builder.add(frame)  # 表示しないフレームも、組み立てのために渡す
-        if self._filter_id and f"{frame.can_id:08X}" != self._filter_id.upper():
+        if self._filter_id is not None and frame.can_id != self._filter_id:
             return
 
         # 上限超過時は先頭行を削除してメモリを一定に保つ
@@ -105,7 +109,13 @@ class TraceTab(QWidget):
         self._count_label.setText("0 フレーム")
 
     def _on_filter_changed(self, text: str) -> None:
-        self._filter_id = text.strip()
+        try:
+            self._filter_id = int(text, 16) if text.strip() else None
+        except ValueError:
+            self._filter_id = None
+            self._filter_warning.show()
+        else:
+            self._filter_warning.hide()
 
     def _on_uds_toggled(self, checked: bool) -> None:
         self._builder.enable_uds = checked
