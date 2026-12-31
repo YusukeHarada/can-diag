@@ -9,18 +9,16 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from vehicle_diag.gui.widgets.trace_table import TraceTable
 from vehicle_diag.pipeline import run
 from vehicle_diag.trace import build_trace_rows
 
@@ -89,18 +87,7 @@ class AnalyzeTab(QWidget):
         # --- Trace 表示 ---
         trace_group = QGroupBox("デコード結果")
         tl = QVBoxLayout(trace_group)
-        self._trace_table = QTableWidget(0, 4)
-        self._trace_table.setHorizontalHeaderLabels(
-            ["タイムスタンプ", "方向", "CAN-ID", "デコード"]
-        )
-        hdr = self._trace_table.horizontalHeader()
-        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        self._trace_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self._trace_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._trace_table.verticalHeader().setVisible(False)
+        self._trace_table = TraceTable()
         tl.addWidget(self._trace_table)
         layout.addWidget(trace_group, stretch=1)
 
@@ -149,12 +136,7 @@ class AnalyzeTab(QWidget):
 
         rows = build_trace_rows(frames, enable_uds=True, enable_j1939=True)  # type: ignore[arg-type]
         for row in rows:
-            ridx = self._trace_table.rowCount()
-            self._trace_table.insertRow(ridx)
-            self._trace_table.setItem(ridx, 0, QTableWidgetItem(f"{row.timestamp:.6f}"))
-            self._trace_table.setItem(ridx, 1, QTableWidgetItem(str(row.direction)))
-            self._trace_table.setItem(ridx, 2, QTableWidgetItem(f"{row.can_id:08X}"))
-            self._trace_table.setItem(ridx, 3, QTableWidgetItem(row.describe()))
+            self._trace_table.add_row(row)
 
         self._analyze_btn.setEnabled(True)
         self._analyze_btn.setText("解析開始")

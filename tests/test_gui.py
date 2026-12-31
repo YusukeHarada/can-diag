@@ -18,6 +18,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from vehicle_diag.bus import open_bus
 from vehicle_diag.devices import Device, NoDeviceError
 from vehicle_diag.gui.app import MainWindow
+from vehicle_diag.gui.widgets.trace_table import TraceTable
+from vehicle_diag.model import CanFrame, Direction
 from vehicle_diag.simulator import CanSimulator, DoIPSimulator
 
 CHANNEL = "78"
@@ -82,7 +84,10 @@ def start_can(w: MainWindow) -> None:
 
 
 def trace_text(w: MainWindow) -> str:
-    table = w._trace_tab._table
+    return table_text(w._trace_tab._table)
+
+
+def table_text(table: TraceTable) -> str:
     return "\n".join(
         " ".join(table.item(r, c).text() for c in range(table.columnCount()))
         for r in range(table.rowCount())
@@ -120,6 +125,24 @@ def test_send_tab_uds(window: MainWindow, can_ecu: CanSimulator) -> None:
     assert "TX 18DADAF9" in trace_text(window)
     assert "data=53 49 4D" in trace_text(window)  # 複数フレームの応答も解読される
     assert "仮想バス" in window._status_label.text()
+
+
+def test_trace_shows_data(window: MainWindow) -> None:
+    """解読できないフレームや CAN FD の長いデータも、中身を読める。"""
+    tab = window._trace_tab
+    tab.add_frame(CanFrame(1.0, 0x280, bytes([0, 0x2C, 0xFF]), Direction.RX, is_extended=False))
+    assert "00000280 00 2C FF" in trace_text(window)
+    tab.add_frame(CanFrame(2.0, 0x281, bytes(range(64)), Direction.RX, is_extended=False))
+    item = tab._table.item(1, 3)
+    assert item.toolTip() == item.text() == bytes(range(64)).hex(" ").upper()
+
+
+def test_analyze_tab_shows_data(window: MainWindow) -> None:
+    tab = window._analyze_tab
+    tab._path_edit.setText(str(Path(__file__).parent.parent / "examples" / "sample.asc"))
+    tab._analyze_btn.click()
+    wait_for(tab._analyze_btn.isEnabled)
+    assert "18DADAF9 02 10 01 00" in table_text(tab._trace_table)
 
 
 def test_send_tab_raw_and_j1939(window: MainWindow) -> None:
