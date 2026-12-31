@@ -137,6 +137,26 @@ def test_trace_shows_data(window: MainWindow) -> None:
     assert item.toolTip() == item.text() == bytes(range(64)).hex(" ").upper()
 
 
+@pytest.mark.parametrize(
+    ("text", "ids", "warned"),
+    [
+        ("7E8", ["000007E8"], False),
+        (" 0x7e8 ", ["000007E8"], False),
+        ("000007E8", ["000007E8"], False),
+        ("18DAF9DA", ["18DAF9DA"], False),
+        ("", ["000007E8", "18DAF9DA"], False),
+        ("7E8,", ["000007E8", "18DAF9DA"], True),
+    ],
+)
+def test_trace_filter(window: MainWindow, text: str, ids: list[str], warned: bool) -> None:
+    tab = window._trace_tab
+    tab._filter_edit.setText(text)
+    for can_id in (0x7E8, 0x18DAF9DA):
+        tab.add_frame(CanFrame(1.0, can_id, b"\x00", Direction.RX, is_extended=can_id > 0x7FF))
+    assert [tab._table.item(r, 2).text() for r in range(tab._table.rowCount())] == ids
+    assert tab._filter_warning.isHidden() != warned
+
+
 def test_analyze_tab_shows_data(window: MainWindow) -> None:
     tab = window._analyze_tab
     tab._path_edit.setText(str(Path(__file__).parent.parent / "examples" / "sample.asc"))
