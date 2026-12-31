@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_SCALE_FACTOR", "2")
 
 import can
-from PySide6.QtCore import QPoint, QRectF, QSettings, Qt
+from PySide6.QtCore import QPoint, QRect, QRectF, QSettings, Qt
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
@@ -39,14 +39,16 @@ def wait_for(condition: Callable[[], object]) -> None:
 
 
 def save(
-    window: MainWindow, name: str, *marks: QWidget, menu: QMenu | None = None, first: int = 1
+    window: MainWindow, name: str, *marks: QWidget,
+    menu: QMenu | None = None, first: int = 1, height: int | None = None,
 ) -> None:
     """画面を保存する。marks のウィジェットには first から順に番号を付ける。
 
     menu は「機器を選ぶ」の一覧。別のウィンドウなので、ボタンの下に重ねて描く。
+    height を指定すると、画面の上からその高さまでを保存する。
     """
     QApplication.processEvents()
-    image = window.grab()
+    image = window.grab(QRect(0, 0, window.width(), height or window.height()))
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     if menu is not None:
@@ -124,6 +126,24 @@ def capture_analyze(window: MainWindow) -> None:
     tab._analyze_btn.click()
     wait_for(lambda: tab._trace_table.rowCount() and tab._analyze_btn.isEnabled())
     save(window, "gui-analyze.png", tab._path_edit, tab._analyze_btn)
+
+
+def capture_other_devices(settings: QSettings) -> None:
+    """Vector 以外の機器の一覧。見本の機器を使う。"""
+    devices = [
+        Device("pcan", "PCAN_USBBUS1", name="PCAN-USB"),
+        Device("kvaser", "0", 67890, "Kvaser Leaf Light v2"),
+        Device("socketcan", "can0"),
+    ]
+    window = MainWindow(settings)
+    window.resize(960, 640)
+    window.show()
+    with patch("vehicle_diag.gui.app.find_devices", return_value=(devices, [])):
+        window._device_btn.click()
+        wait_for(window._device_btn.isEnabled)
+    save(window, "gui-devices.png", menu=window._device_menu, height=130)
+    window._device_menu.hide()
+    window.close()
 
 
 def capture_vn1610(settings: QSettings) -> None:
@@ -210,6 +230,7 @@ def main() -> None:
                 simulator.stop()
             for thread in threads:
                 thread.join()
+        capture_other_devices(QSettings(f"{tmp}/devices.ini", QSettings.Format.IniFormat))
         capture_vn1610(QSettings(f"{tmp}/vn1610.ini", QSettings.Format.IniFormat))
 
 

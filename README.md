@@ -149,6 +149,8 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
      vehicle-diag live --interface vector --serial 12345 --channel 0 --bitrate 500000
    ```
 
+   VN1610 の例です。他の機器の例は[機器ごとの選び方](#機器ごとの選び方)にあります。
+
    どのチャンネルに配線されているか分からない場合は、手順 2 を順に試し、フレームが流れる方を使います。
 
    | ハードウェア | `--interface` | `--channel` の例 | 必要なもの |
@@ -169,6 +171,50 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
    ```bash
    vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --bitrate 500000 --id 7E0 rdbi F190
    ```
+
+#### 機器ごとの選び方
+
+`vehicle-diag devices` の表示例と、そのときの指定です（機器の名前や番号は一例です）。
+
+**PEAK PCAN-USB**: `channel` は `PCAN_USBBUS1` のような名前です。2 台目は `PCAN_USBBUS2` になります。
+
+```
+interface  channel        serial     name
+pcan       PCAN_USBBUS1   -          PCAN-USB
+```
+
+```bash
+vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+```
+
+**Kvaser**: `channel` は `0` から始まる番号です。シリアル番号は機器を見分けるための表示で、指定は不要です。
+
+```
+interface  channel        serial     name
+kvaser     0              67890      Kvaser Leaf Light v2
+```
+
+```bash
+vehicle-diag live --interface kvaser --channel 0 --bitrate 500000
+```
+
+**SocketCAN（Linux）**: `channel` は `can0` のような名前です。通信速度は OS 側の設定が使われるため、先に設定しておきます（`--bitrate` では変わりません）。
+
+```
+interface  channel        serial     name
+socketcan  can0           -
+```
+
+```bash
+sudo ip link set can0 up type can bitrate 500000
+vehicle-diag live --interface socketcan --channel can0
+```
+
+GUI では、**機器を選ぶ** をクリックすると同じ内容が一覧に出ます。選ぶと `interface` と `channel` が入力されます。
+
+![PEAK、Kvaser、SocketCAN の機器が並んだ一覧（見本）](docs/images/gui-devices.png)
+
+複数のメーカーの機器をつないでいる場合は、すべて一覧に出ます。ドライバが用意する仮想チャンネル（名前に Virtual と付くもの）が出ることもありますが、実際の CAN にはつながらないため、選ばないでください。
 
 #### Vector の機器を使う場合
 
@@ -276,7 +322,7 @@ vehicle-diag gui
 
 ### VN1610 をつないで VIN を読むまで
 
-CAN 機器を使って ECU を診断するときの、始めから終わりまでの手順です。他の機器でも同じように操作できます。
+CAN 機器を使って ECU を診断するときの、始めから終わりまでの手順です。PEAK や Kvaser などでも、手順 1 で選ぶ機器が違うだけで、同じように操作できます（一覧の例は[機器ごとの選び方](#機器ごとの選び方)）。
 
 > 画面は見本の機器と疑似 ECU で撮影したものです。機器の名前やシリアル番号は、実際の表示と異なることがあります。
 
