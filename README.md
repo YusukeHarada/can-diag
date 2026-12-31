@@ -149,6 +149,8 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
      vehicle-diag live --interface vector --serial 12345 --channel 0 --bitrate 500000
    ```
 
+   VN1610 の例です。他の機器の例は[機器ごとの選び方](#機器ごとの選び方)にあります。
+
    どのチャンネルに配線されているか分からない場合は、手順 2 を順に試し、フレームが流れる方を使います。
 
    | ハードウェア | `--interface` | `--channel` の例 | 必要なもの |
@@ -170,6 +172,50 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
    vehicle-diag diag --interface pcan --channel PCAN_USBBUS1 --bitrate 500000 --id 7E0 rdbi F190
    ```
 
+#### 機器ごとの選び方
+
+`vehicle-diag devices` の表示例と、そのときの指定です（機器の名前や番号は一例です）。
+
+**PEAK PCAN-USB**: `channel` は `PCAN_USBBUS1` のような名前です。2 台目は `PCAN_USBBUS2` になります。
+
+```
+interface  channel        serial     name
+pcan       PCAN_USBBUS1   -          PCAN-USB
+```
+
+```bash
+vehicle-diag live --interface pcan --channel PCAN_USBBUS1 --bitrate 500000
+```
+
+**Kvaser**: `channel` は `0` から始まる番号です。シリアル番号は機器を見分けるための表示で、指定は不要です。
+
+```
+interface  channel        serial     name
+kvaser     0              67890      Kvaser Leaf Light v2
+```
+
+```bash
+vehicle-diag live --interface kvaser --channel 0 --bitrate 500000
+```
+
+**SocketCAN（Linux）**: `channel` は `can0` のような名前です。通信速度は OS 側の設定が使われるため、先に設定しておきます（`--bitrate` では変わりません）。
+
+```
+interface  channel        serial     name
+socketcan  can0           -
+```
+
+```bash
+sudo ip link set can0 up type can bitrate 500000
+vehicle-diag live --interface socketcan --channel can0
+```
+
+GUI では、**機器を選ぶ** をクリックすると同じ内容が一覧に出ます。選ぶと `interface` と `channel` が入力されます。
+
+![PEAK、Kvaser、SocketCAN の機器が並んだ一覧（見本）](docs/images/gui-devices.png)
+
+複数のメーカーの機器をつないでいる場合は、すべて一覧に出ます。ドライバが用意する仮想チャンネル（名前に Virtual と付くもの）が出ることもありますが、実際の CAN にはつながらないため、選ばないでください。
+
 #### Vector の機器を使う場合
 
 次のどちらかの方法で機器を選びます。`--channel` は `0` が CAN 1、`1` が CAN 2 です。
@@ -182,7 +228,7 @@ vehicle-diag replay examples/sample.asc --interface udp_multicast --channel 239.
 
 - **割り当てで選ぶ**: Vector Hardware Config でアプリケーション「CANalyzer」のチャンネルに機器を割り当て、`--serial` を付けずに実行する。別のアプリケーション名を使う場合は `--app-name` で指定する
 
-GUI では、`interface` で `vector` を選ぶとシリアル番号の欄が表示されます。アプリケーション名は指定できず、「CANalyzer」の割り当てを使います。
+GUI での手順は、[VN1610 をつないで VIN を読むまで](#vn1610-をつないで-vin-を読むまで)にまとめています。GUI ではアプリケーション名を指定できず、シリアル番号が空欄の場合は、「CANalyzer」の割り当てを使います。
 
 CANoe / CANalyzer と同時に使う場合は、通信速度を同じにしてください。CAN FD には対応していません。Vector の機器では、実機での動作をまだ確認していません。
 
@@ -273,6 +319,34 @@ vehicle-diag gui
 | [**ログ解析**](#ログ解析--保存したログを見る) | 保存済みのログファイルを解析する | 不要 |
 
 ツールバーと、送信・診断タブの接続先や CAN ID は、終了時に保存され、次に起動したときに戻ります。以下の画面は、シミュレータにつないだ例です。
+
+### VN1610 をつないで VIN を読むまで
+
+CAN 機器を使って ECU を診断するときの、始めから終わりまでの手順です。PEAK や Kvaser などでも、手順 1 で選ぶ機器が違うだけで、同じように操作できます（一覧の例は[機器ごとの選び方](#機器ごとの選び方)）。
+
+> 画面は見本の機器と疑似 ECU で撮影したものです。機器の名前やシリアル番号は、実際の表示と異なることがあります。
+
+**CAN につなぐ**
+
+![機器の一覧を開いたところ](docs/images/gui-vn1610-select.png)
+
+1. **機器を選ぶ** をクリックし、使うチャンネルを選ぶ（Channel 1 が CAN 1）。`interface`、`channel`、シリアル番号が入力される
+
+![接続してフレームを受信しているところ](docs/images/gui-vn1610-start.png)
+
+2. `bitrate` を車両の通信速度に合わせる
+3. **開始** をクリックする
+4. Trace タブにフレームが流れることを確かめる（デコード欄は、UDS と J1939 以外では空欄になる）。流れない場合は、**停止** をクリックし、もう一方のチャンネルか別の通信速度で試す
+
+**VIN を読む**
+
+![診断タブで VIN を読んだところ](docs/images/gui-vn1610-diag.png)
+
+5. 診断タブを開き、接続方式が **CAN** になっていることを確かめて、リクエスト CAN ID を入力する。応答 CAN ID は、通常は空欄でよい
+6. **接続** をクリックする（この時点では ECU に何も送らない）
+7. サービスが `0x22 ReadDataByIdentifier` になっていることを確かめて、DID に `F190` を入力する
+8. **実行** をクリックする
+9. `[OK]` に続けて VIN が表示される。`応答がない` と表示される場合は、リクエスト CAN ID と ECU の電源を確かめる
 
 ### 診断 — ECU を診断する
 
